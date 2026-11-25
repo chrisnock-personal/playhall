@@ -29,6 +29,7 @@ import { clueWords } from './cluewords';
 import { whatAmI } from './whatami';
 import { fillTheBlank } from './filltheblank';
 import { pong } from './pong';
+import { bountyBoard } from './bountyboard';
 import { BOTS } from '../bots';
 
 // Every built-in game, by id. Adding a game = writing its module here and its
@@ -64,6 +65,7 @@ export const GAMES: Record<string, GameModule<any, any>> = {
   [whatAmI.id]: whatAmI,
   [fillTheBlank.id]: fillTheBlank,
   [pong.id]: pong,
+  [bountyBoard.id]: bountyBoard,
 };
 
 export function gameList() {
