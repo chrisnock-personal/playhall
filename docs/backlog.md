@@ -192,8 +192,10 @@ Under our own names and artwork, like the others ([games.md](games.md)).
   hand of five, and the cards are read out with letters instead of names before
   the judge picks a favourite. One point a round, one round per player, most
   points wins with shared places on ties. The family deck is built in and the
-  host can add their own question and answer cards; no adult deck, bots or AI.
-  Watchers get the read-out but never a hand, and replays show the watcher's view.
+  host can add their own question and answer cards; no adult deck yet. Bots
+  play a card from their own hand and judge the anonymous read-out, and an AI
+  player can use the server's model. Watchers get the read-out but never a
+  hand, and replays show the watcher's view.
 
 - **Tournament tables and pairs (#59), done 2026-11-24:** Swiss tournaments can
   seat 3-6 entries at a table (any game with that many seats), with points for
