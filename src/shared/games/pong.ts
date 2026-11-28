@@ -48,6 +48,9 @@ export interface PongView {
   t: number;
   order: SeatId[];
   players: Record<SeatId, { y: number; score: number }>;
+  /** The direction the viewer is holding, so a computer player can tell
+   *  whether to start a move, stop one, or leave its paddle alone. */
+  holding: 'up' | 'down' | null;
   ball: PongBall;
   serveInMs: number;
   lastScorer: SeatId | null;
@@ -202,6 +205,9 @@ export const pong: GameModule<PongState, PongConfig> = {
       players: Object.fromEntries(state.order.map((seat) => [seat, {
         y: state.players[seat].y, score: state.players[seat].score,
       }])),
+      holding: viewer && state.players[viewer]
+        ? state.players[viewer].down ? 'down' : state.players[viewer].up ? 'up' : null
+        : null,
       ball: { ...state.ball },
       serveInMs: state.serveTicks * TICK_MS,
       lastScorer: state.lastScorer,
