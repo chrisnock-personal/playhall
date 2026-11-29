@@ -61,12 +61,21 @@ function replaying(ints: number[]): Tape {
 
 /** Keep only the fields `keys` from an action (and only plain values), so a
  *  history never stores more than the game reads. */
+function plainValue(v: unknown): unknown {
+  if (typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 40)) return v;
+  if (Array.isArray(v) && v.length <= 12) {
+    const arr = v.map(plainValue);
+    if (arr.every((x) => x !== undefined)) return arr;
+  }
+  return undefined;
+}
+
 export function pick(raw: unknown, keys: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const a = (raw ?? {}) as Record<string, unknown>;
   for (const k of keys) {
-    const v = a[k];
-    if (typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length <= 40)) out[k] = v;
+    const v = plainValue(a[k]);
+    if (v !== undefined) out[k] = v;
   }
   return out;
 }

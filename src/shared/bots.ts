@@ -7,6 +7,7 @@
 // move if the bot's answer is refused.
 
 import { ship2shoreBot } from './games/ship2shore.bot';
+import { landgrabBot } from './games/landgrab.bot';
 import { chineseCheckersBot, checkersBot, fourBot, ludoBot, snakesBot, whoDatBot } from './games/board.bots';
 import { blackjackBot, clashBot, heartsBot, pokerBot, realmBot, seaBot, poopheadBot, spadesBot, thirtyOneBot, ginBot, bingoBot, rouletteBot, crapsBot, realmBattleBot } from './games/card.bots';
 import { chessBot } from './games/chess.bot';
@@ -34,6 +35,7 @@ export const LEVELLED = [
   'realmduel', 'realmbattle', 'seabattle', 'chinesecheckers',
   'bountyboard',
   'pong',
+  'landgrab',
 ];
 /** Games with held controls rather than turns (#105): the room asks their bot
  *  after every tick, not just when someone is due to move. */
@@ -43,6 +45,7 @@ export type Bot = (view: unknown, seat: string, random: () => number, words?: Bo
 /** The games that have bots, by game id. */
 export const BOTS: Record<string, Bot> = {
   ship2shore: ship2shoreBot,
+  landgrab: landgrabBot,
   snakes: snakesBot,
   ludo: ludoBot,
   fourinarow: fourBot,

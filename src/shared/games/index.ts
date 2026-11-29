@@ -13,6 +13,7 @@ import { realmDuel } from './realmduel';
 import { manorMystery } from './manormystery';
 import { cameraTable } from './cameratable';
 import { ship2shore } from './ship2shore';
+import { landgrab } from './landgrab';
 import { whoDat } from './whodat';
 import { poophead } from './poophead';
 import { hearts } from './hearts';
@@ -49,6 +50,7 @@ export const GAMES: Record<string, GameModule<any, any>> = {
   [manorMystery.id]: manorMystery,
   [cameraTable.id]: cameraTable,
   [ship2shore.id]: ship2shore,
+  [landgrab.id]: landgrab,
   [whoDat.id]: whoDat,
   [poophead.id]: poophead,
   [hearts.id]: hearts,
