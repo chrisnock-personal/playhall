@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BALL_R, COURT, PADDLE, type PongView } from '../../shared/games/pong';
+import { GameActions } from '../kit/kit';
 import type { GameClient, StageProps } from './types';
 import './pong.css';
 
@@ -53,67 +54,69 @@ function PongStage({ snap, send }: StageProps) {
   };
 
   return (
-    <div className="pong-stage">
-      <div className="pong-score">
-        {order.map((seat) => (
-          <span key={seat} className={`pong-point ${seat}`}>
-            {seat}: {v?.players?.[seat]?.score ?? 0}
-          </span>
-        ))}
-        {v?.serveInMs ? <span className="hint">serving…</span> : null}
-      </div>
-      <div className="pong-court" style={{ aspectRatio: `${COURT.w} / ${COURT.h}` }}>
-        <div className="pong-net" />
-        {order.map((seat, i) => {
-          const player = v?.players?.[seat];
-          return (
+    <GameActions snap={snap} send={send} minPlayers={2} resign={false}>
+      <div className="pong-stage">
+        <div className="pong-score">
+          {order.map((seat) => (
+            <span key={seat} className={`pong-point ${seat}`}>
+              {seat}: {v?.players?.[seat]?.score ?? 0}
+            </span>
+          ))}
+          {v?.serveInMs ? <span className="hint">serving…</span> : null}
+        </div>
+        <div className="pong-court" style={{ aspectRatio: `${COURT.w} / ${COURT.h}` }}>
+          <div className="pong-net" />
+          {order.map((seat, i) => {
+            const player = v?.players?.[seat];
+            return (
+              <div
+                key={seat}
+                className={`pong-paddle ${seat}`}
+                style={{
+                  left: pct(i === 0 ? PADDLE.inset : COURT.w - PADDLE.inset - PADDLE.w, COURT.w),
+                  top: pct(player?.y ?? (COURT.h - PADDLE.h) / 2, COURT.h),
+                  width: pct(PADDLE.w, COURT.w),
+                  height: pct(PADDLE.h, COURT.h),
+                }}
+              />
+            );
+          })}
+          {ball && (
             <div
-              key={seat}
-              className={`pong-paddle ${seat}`}
+              className="pong-ball"
               style={{
-                left: pct(i === 0 ? PADDLE.inset : COURT.w - PADDLE.inset - PADDLE.w, COURT.w),
-                top: pct(player?.y ?? (COURT.h - PADDLE.h) / 2, COURT.h),
-                width: pct(PADDLE.w, COURT.w),
-                height: pct(PADDLE.h, COURT.h),
+                left: pct(ball.x - BALL_R, COURT.w),
+                top: pct(ball.y - BALL_R, COURT.h),
+                width: pct(BALL_R * 2, COURT.w),
+                height: pct(BALL_R * 2, COURT.h),
               }}
             />
-          );
-        })}
-        {ball && (
-          <div
-            className="pong-ball"
-            style={{
-              left: pct(ball.x - BALL_R, COURT.w),
-              top: pct(ball.y - BALL_R, COURT.h),
-              width: pct(BALL_R * 2, COURT.w),
-              height: pct(BALL_R * 2, COURT.h),
-            }}
-          />
-        )}
-      </div>
-      {mine && playing ? (
-        <div className="pong-controls">
-          <button
-            className="pong-hold"
-            disabled={!playing}
-            aria-label="Move up"
-            onPointerDown={() => hold('up', true)}
-            onPointerUp={() => hold('up', false)}
-            onPointerLeave={() => hold('up', false)}
-            onPointerCancel={() => hold('up', false)}
-          >▲</button>
-          <button
-            className="pong-hold"
-            disabled={!playing}
-            aria-label="Move down"
-            onPointerDown={() => hold('down', true)}
-            onPointerUp={() => hold('down', false)}
-            onPointerLeave={() => hold('down', false)}
-            onPointerCancel={() => hold('down', false)}
-          >▼</button>
+          )}
         </div>
-      ) : <p className="hint">Arrow keys or W/S move your paddle. Watchers see the same game.</p>}
-    </div>
+        {mine && playing ? (
+          <div className="pong-controls">
+            <button
+              className="pong-hold"
+              disabled={!playing}
+              aria-label="Move up"
+              onPointerDown={() => hold('up', true)}
+              onPointerUp={() => hold('up', false)}
+              onPointerLeave={() => hold('up', false)}
+              onPointerCancel={() => hold('up', false)}
+            >▲</button>
+            <button
+              className="pong-hold"
+              disabled={!playing}
+              aria-label="Move down"
+              onPointerDown={() => hold('down', true)}
+              onPointerUp={() => hold('down', false)}
+              onPointerLeave={() => hold('down', false)}
+              onPointerCancel={() => hold('down', false)}
+            >▼</button>
+          </div>
+        ) : <p className="hint">Arrow keys or W/S move your paddle. Watchers see the same game.</p>}
+      </div>
+    </GameActions>
   );
 }
 
