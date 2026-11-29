@@ -88,14 +88,14 @@ with remote players using controllers, OpenBOR rooms run on the server
   shots land with a splash; each with a short sound made in the browser (no
   audio files), quieter under voice chat, off for watchers unless they turn
   it on. A speaker button in the room mutes them or sets the volume.
-- **Computer players** in every game except Clue Words, What Am I?, Fill the Blank and the camera table. The host can put
+- **Computer players** in every game except What Am I?, Fill the Blank and the camera table. The host can put
   a bot in any free seat between games, so a small group can fill a bigger
   table; chess, Letterworks, Manor Mystery, Four in a Row, checkers and the
   strategic card and board games also offer gentle, fair and strong levels.
   A bot plays from its own seat's view,
   exactly what a person there would see. Games with a bot don't count for the
   leaderboards.
-- **AI players** (Ship2Shore, Hold'em and Manor Mystery so far; optional). A
+- **AI players** (Ship2Shore, Hold'em, Manor Mystery and Clue Words so far; optional). A
   language model on a server the admin runs (an Ollama address, set on the
   Admin page) plays a seat: in Ship2Shore it makes the social moves (who to
   trust, votes, who goes to the sharks) and talks at the table; in Hold'em it

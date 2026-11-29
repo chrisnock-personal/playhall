@@ -10,6 +10,7 @@ import { ship2shoreAi } from './games/ship2shore.ai';
 import { pokerAi } from './games/poker.ai';
 import { manorAi } from './games/manormystery.ai';
 import { fillBlankAi } from './games/filltheblank.ai';
+import { clueWordsAi } from './games/cluewords.ai';
 
 export interface AiOption { label: string; action: unknown }
 
@@ -38,6 +39,7 @@ export const AI_GAMES: Record<string, AiGame> = {
   poker: pokerAi,
   manormystery: manorAi,
   filltheblank: fillBlankAi,
+  cluewords: clueWordsAi,
 };
 
 /** What the model answers. */

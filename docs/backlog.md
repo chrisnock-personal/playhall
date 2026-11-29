@@ -185,8 +185,9 @@ Under our own names and artwork, like the others ([games.md](games.md)).
   to one more word than that before stopping or passing the turn. Finding
   every word wins for the team; the spy loses instantly. Clue-givers and
   watchers see the key, guessers only see revealed identities, each side's
-  team chat is read-only for its clue-giver, and replays show the watcher's view. Later: bots and AI,
-  picture mode and host word lists.
+  team chat is read-only for its clue-giver, and replays show the watcher's view.
+  Bots give safe clues and follow them; an AI player can use the server's model.
+  Later: picture mode and host word lists.
 
 - **What Am I? (#48), done 2026-11-24:** a 3-8 player talking game. Everyone
   sees your word but you; on your turn you ask a short question, the others
