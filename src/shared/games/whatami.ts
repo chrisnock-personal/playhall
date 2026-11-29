@@ -130,7 +130,7 @@ function drawWords(config: WhatAmIConfig, order: SeatId[], random: () => number)
 }
 
 /** Letters only, so SNOW WHITE, Snow-White and snowwhite are the same guess. */
-const letters = (w: string) => w.toUpperCase().replace(/[^A-Z]/g, '');
+export const letters = (w: string) => w.toUpperCase().replace(/[^A-Z]/g, '');
 
 const nameOf = (ctx: { names?: Record<SeatId, string> }, seat: SeatId) => ctx.names?.[seat] ?? seat;
 const ANSWER_LABEL: Record<Answer, string> = { yes: 'yes', no: 'no', maybe: 'maybe' };
