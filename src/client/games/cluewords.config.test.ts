@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ClueWordsConfigPicker, customWordsText } from './cluewordsConfig';
+import { PICTURE_FALLBACK, PICTURE_WORDS, pictureFor } from './cluewordsPictures';
+import { clueWords, wordsFor } from '../../shared/games/cluewords';
 
 test('the host word field works with both parsed words and text being typed', () => {
   assert.equal(customWordsText({ custom: ['CAT', 'SNOW WHITE'] }), 'CAT\nSNOW WHITE');
@@ -21,4 +23,22 @@ test('the room config picker offers one word per line, up to 60', () => {
   assert.match(html, /DOG/);
   assert.match(html, /maxLength="2000"/);
   assert.match(html, /up to 60 words/);
+});
+
+test('the host can turn picture cards on, and every built-in word has one', () => {
+  const on = renderToStaticMarkup(createElement(ClueWordsConfigPicker, {
+    value: { custom: [], picture: true }, onChange: () => {},
+  }));
+  assert.match(on, /Picture cards \(word labels hidden\)/);
+  assert.match(on, /checked=""/, 'the toggle is on');
+  const off = renderToStaticMarkup(createElement(ClueWordsConfigPicker, {
+    value: { custom: [], picture: false }, onChange: () => {},
+  }));
+  assert.doesNotMatch(off, /checked=""/, 'the toggle is off by default');
+
+  const built = wordsFor(clueWords.defaultConfig);
+  assert.deepEqual([...PICTURE_WORDS].sort(), [...built].sort(), 'one card for every built-in word');
+  for (const word of built) assert.equal(pictureFor(word), `/cluewords-pictures/${word.toLowerCase()}.svg`);
+  assert.equal(pictureFor('MY OWN WORD'), null);
+  assert.equal(PICTURE_FALLBACK, '/cluewords-pictures/fallback.svg');
 });
