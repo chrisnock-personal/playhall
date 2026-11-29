@@ -13,6 +13,8 @@ export const CUSTOM_MAX = 60;
 export interface ClueWordsConfig {
   /** Upper-case host words, already cleaned by parseConfig. */
   custom: string[];
+  /** Picture mode: show the cards as pictures with the word label hidden. Missing means off (older saves). */
+  picture?: boolean;
 }
 
 export const SEATS: SeatId[] = ['amber', 'teal', 'violet', 'rose'];
@@ -71,6 +73,8 @@ export interface ClueWordsView {
   /** Hidden kinds are null unless you're a clue-giver, the word is revealed,
    *  or the game is over (watchers see the key so they can enjoy it). */
   cards: { word: string; revealed: boolean; kind: CardKind | null }[];
+  /** In picture mode the client shows the card art and hides the word label. */
+  picture: boolean;
   found: Record<CwTeam, number>;
   target: Record<CwTeam, number>;
   lines: string[];
@@ -123,7 +127,7 @@ export const clueWords = withHistory<ClueWordsState, ClueWordsConfig>({
     sections: [
       { title: 'The board', points: [
         'Twenty-five words are laid out in a five-by-five grid: nine for the Sun team, eight for the Moon team, seven neutral, and one spy. The host can add their own words to the family-friendly list.',
-        'One player on each side is the clue-giver. Clue-givers (and watchers) see which word is which; everyone sees the words themselves.',
+        'One player on each side is the clue-giver. Clue-givers (and watchers) see which word is which; everyone sees the words themselves. The host can switch to picture cards: the word labels are hidden and everyone guesses from the pictures.',
         'Your side has a private team chat tab where the guessers can think aloud. The clue-giver can read it but not write in it, and gives nothing but the clue: no hints in chat or voice.',
       ] },
       { title: 'A turn', points: [
@@ -138,11 +142,11 @@ export const clueWords = withHistory<ClueWordsState, ClueWordsConfig>({
     ],
   },
   seats: SEATS.map((id) => ({ id, label: `${LABEL[id]} (${TEAM_NAMES[teamOf(id)!]})` })) as SeatDef[],
-  defaultConfig: { custom: [] },
+  defaultConfig: { custom: [], picture: false },
   parseConfig(raw) {
     const r = (raw ?? {}) as Partial<ClueWordsConfig> & { custom?: unknown };
     const custom = typeof r.custom === 'string' ? tidyWords(r.custom) : Array.isArray(r.custom) ? tidyWords(r.custom.join(', ')) : [];
-    return { custom };
+    return { custom, picture: r.picture === true };
   },
   configError(raw) {
     const r = (raw ?? {}) as { custom?: unknown };
@@ -150,7 +154,7 @@ export const clueWords = withHistory<ClueWordsState, ClueWordsConfig>({
     if (typeof r.custom === 'string' && r.custom.trim() && !tidyWords(r.custom).length) return 'Use words of 2-24 letters, one per line or separated by commas';
     return null;
   },
-  describeConfig: (c) => `Family words · 5×5 board${c.custom.length ? ' + own words' : ''}`,
+  describeConfig: (c) => `${c.picture ? 'Picture' : 'Family words'} · 5×5 board${c.custom.length ? ' + own words' : ''}`,
 
   create(config, _now, ctx) {
     const order = [...ctx.seats];
@@ -244,6 +248,7 @@ export const clueWords = withHistory<ClueWordsState, ClueWordsConfig>({
       phase: s.result ? 'over' : s.clue ? 'guessing' : 'clue',
       clue: s.clue,
       cards: s.cards.map((c) => ({ word: c.word, revealed: c.revealed, kind: key || c.revealed ? c.kind : null })),
+      picture: !!s.config.picture,
       found: s.found,
       target: { 0: targetOf(0), 1: targetOf(1) },
       lines: s.lines,

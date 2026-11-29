@@ -71,7 +71,7 @@ test('own words join the deck without duplicates; no settings means the original
     return { seats: [...SEATS], random: () => draws++ === 0 ? 0 : 0.999999 };
   };
   const s = clueWords.create(config({ custom: ['CAT'] }), 0, customCtx());
-  assert.deepEqual(s.config, { custom: ['CAT'] });
+  assert.deepEqual(s.config, { custom: ['CAT'], picture: false });
   assert.ok(s.cards.every((c) => wordsFor(s.config).includes(c.word)));
   assert.ok(s.cards.some((c) => c.word === 'CAT'), 'a host word can land on the board');
   assert.deepEqual(
@@ -226,4 +226,20 @@ test('replays show the watcher’s view after each clue, guess and timeout', () 
   assert.deepEqual(frames[0], clueWords.view(clueWords.create(config(), 0, context()), 0, null), 'the same starting board');
   assert.deepEqual(frames.at(-1), clueWords.view(s, 0, null));
   assert.deepEqual(clueWords.replay!({ ...s, history: undefined }), [], 'older saves have no replay');
+});
+
+test('picture mode is opt-in, remembered in replays, and keeps words for bots', () => {
+  assert.deepEqual(clueWords.parseConfig({}), { custom: [], picture: false });
+  assert.deepEqual(clueWords.parseConfig({ picture: true }), { custom: [], picture: true });
+  assert.deepEqual(clueWords.parseConfig({ picture: 'yes' }), { custom: [], picture: false }, 'only a real opt-in switches it on');
+  assert.equal(clueWords.describeConfig(config({ picture: true })), 'Picture · 5×5 board');
+  const ctx = context();
+  const s = clueWords.create(config({ picture: true, custom: ['CAT'] }), 0, ctx);
+  assert.equal(viewOf(s, 'violet').picture, true);
+  assert.equal(viewOf(s, null).picture, true, 'watchers see pictures too');
+  assert.equal(viewOf(clueWords.create(config(), 0, ctx), 'violet').picture, false, 'the default stays a word board');
+  assert.ok(viewOf(s, 'violet').cards.every((c) => c.word.length > 0), 'the text labels stay in the view for the bots');
+  assert.equal((clueWords.replay!(s)[0] as ClueWordsView).picture, true, 'replays remember picture mode');
+  const next = apply(s, 'amber', { type: 'clue', word: 'BOAT', count: 1 }, ctx);
+  assert.equal(viewOf(next, 'amber').picture, true, 'the mode survives a move');
 });
