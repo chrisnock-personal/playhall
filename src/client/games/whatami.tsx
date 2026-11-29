@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CATEGORIES, CATEGORY_LABEL, MAX_PLAYERS, MIN_PLAYERS, QUESTION_MAX, type WhatAmIConfig, type WhatAmIView } from '../../shared/games/whatami';
+import { ALL_CATEGORIES, CATEGORIES, CATEGORY_LABEL, MAX_PLAYERS, MIN_PLAYERS, QUESTION_MAX, type WhatAmIConfig, type WhatAmIView } from '../../shared/games/whatami';
 import type { GameClient, StageProps } from './types';
 import { GameActions, PlayerStrip } from '../kit/kit';
 import './whatami.css';
@@ -99,9 +99,14 @@ function LogTab({ snap }: StageProps) {
 }
 
 function ConfigPicker({ value, onChange, disabled }: { value: unknown; onChange(v: unknown): void; disabled?: boolean }) {
-  const c: WhatAmIConfig = { players: 4, category: 'mixed', custom: [], ...(value as Partial<WhatAmIConfig> | null) };
+  const c: WhatAmIConfig = { players: 4, category: 'mixed', adult: false, custom: [], ...(value as Partial<WhatAmIConfig> | null) };
   const [custom, setCustom] = useState(c.custom.join('\n'));
   useEffect(() => { setCustom(c.custom.join('\n')); }, [c.custom]);
+  const setAdult = (adult: boolean) => onChange({
+    ...c, adult,
+    // Don't leave the picker showing an adult category that is switched off.
+    category: !adult && c.category === 'adult' ? 'mixed' : c.category,
+  });
   return (
     <>
       <label className="field"><span>Players</span>
@@ -109,10 +114,12 @@ function ConfigPicker({ value, onChange, disabled }: { value: unknown; onChange(
           {Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => i + MIN_PLAYERS).map((n) => <option key={n} value={n}>{n} players</option>)}
         </select>
       </label>
+      <label className="check"><input type="checkbox" disabled={disabled} checked={!!c.adult} onChange={(e) => setAdult(e.target.checked)} /> Offer a grown-up life deck (off by default)</label>
       <label className="field"><span>Words</span>
         <select value={c.category} disabled={disabled} onChange={(e) => onChange({ ...c, category: e.target.value })}>
-          {CATEGORIES.map((category) => <option key={category} value={category}>{CATEGORY_LABEL[category]}</option>)}
+          {(c.adult ? ALL_CATEGORIES : CATEGORIES).map((category) => <option key={category} value={category}>{CATEGORY_LABEL[category]}</option>)}
         </select>
+        <span className="hint">Off keeps the family deck. On adds a grown-up life category — work, bills, commuting, hangovers; nothing explicit.</span>
       </label>
       <label className="field"><span>Your own words (optional)</span>
         <textarea value={custom} disabled={disabled} maxLength={2000} rows={3} placeholder="One word per line, or separated by commas"

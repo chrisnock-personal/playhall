@@ -199,8 +199,9 @@ maybe with buttons and talk it over at the table, then you guess. Each player
 has one turn; a correct guess takes a place by how few questions it took (one guess
 per question; a wrong one is free), with
 a shared place on a tie. Watchers see every word. The host picks a family word
-category or adds their own words; no bots or AI yet). It has replays and a
-rules picture.
+category or adds their own words, and can opt into a grown-up life deck
+(work, bills, commuting, hangovers — off by default); no bots or AI yet).
+It has replays and a rules picture.
 **Fill the Blank** (#47, 3-8 players, a saying game: one judge reads a question
 with a blank, everyone else slips in one of five hidden answer cards, and the
 cards are read out anonymously with letters before the judge picks a favourite
