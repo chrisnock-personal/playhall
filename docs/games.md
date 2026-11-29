@@ -226,6 +226,17 @@ true odds, the one-roll field with 2 and 12 double; the shooter passes on a
 seven out; Clear takes back only this roll's bets). Come bets and place bets
 are still to do. It has a bot.
 
+**Pong** (#58, two players, the first real-time game: the server moves the
+ball on a fixed 10 Hz tick and players only hold a direction, so watchers see
+the same game live or with the room's delay; first to 7 by default, 3 to 15;
+bots at gentle, fair and strong (#105), asked after every tick).
+
+**Bounty Board** (#95, chess with a Wild West shop, prototype art: the Mayor
+must never be captured; $2 payday each turn (more when behind on piece value),
+captures pay by piece, and one gadget a turn (spurs, a long rifle, a lasso, an
+armoured vest and more, at most two per piece, none for the Mayor); checkmate
+wins and the usual chess draws apply; bots at gentle, fair and strong).
+
 ## The camera table (phase 2.4)
 
 Not a game of its own but a room for **any real board game**
