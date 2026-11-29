@@ -8,7 +8,12 @@ import { randInt, withHistory, type GameHistory } from './history';
 
 export type CwTeam = 0 | 1;
 export type CardKind = CwTeam | 'neutral' | 'assassin';
-export type ClueWordsConfig = Record<string, never>;
+export const CUSTOM_MAX = 60;
+
+export interface ClueWordsConfig {
+  /** Upper-case host words, already cleaned by parseConfig. */
+  custom: string[];
+}
 
 export const SEATS: SeatId[] = ['amber', 'teal', 'violet', 'rose'];
 export const TEAM_NAMES = ['Sun', 'Moon'] as const;
@@ -74,8 +79,24 @@ export interface ClueWordsView {
 
 const guessers = (s: ClueWordsState, t: CwTeam) => s.order.filter((p) => s.team[p] === t && p !== s.spymaster[t]);
 
-function shuffle(random: () => number): string[] {
-  const deck = [...WORDS];
+function tidyWords(raw: string): string[] {
+  const out: string[] = [];
+  for (const part of raw.split(/[\n,;]+/)) {
+    const word = part.trim().toUpperCase().replace(/\s+/g, ' ');
+    if (word.length >= 2 && word.length <= 24 && /^[A-Z][A-Z '-]*$/.test(word) && !out.includes(word)) out.push(word);
+    if (out.length === CUSTOM_MAX) break;
+  }
+  return out;
+}
+
+export const wordsFor = (config: ClueWordsConfig): string[] => {
+  // Older saved games have no `custom` field: they keep the built-in deck.
+  const custom = config.custom ?? [];
+  return [...new Set([...WORDS, ...custom])];
+};
+
+function shuffle(config: ClueWordsConfig, random: () => number): string[] {
+  const deck = wordsFor(config);
   for (let i = deck.length - 1; i > 0; i--) {
     const j = randInt(random, i + 1);
     [deck[i], deck[j]] = [deck[j], deck[i]];
@@ -101,7 +122,7 @@ export const clueWords = withHistory<ClueWordsState, ClueWordsConfig>({
     goal: 'Find all nine words on your side (eight for the second side) before the other team finds theirs. Revealing the spy loses at once.',
     sections: [
       { title: 'The board', points: [
-        'Twenty-five words are laid out in a five-by-five grid: nine for the Sun team, eight for the Moon team, seven neutral, and one spy.',
+        'Twenty-five words are laid out in a five-by-five grid: nine for the Sun team, eight for the Moon team, seven neutral, and one spy. The host can add their own words to the family-friendly list.',
         'One player on each side is the clue-giver. Clue-givers (and watchers) see which word is which; everyone sees the words themselves.',
         'Your side has a private team chat tab where the guessers can think aloud. The clue-giver can read it but not write in it, and gives nothing but the clue: no hints in chat or voice.',
       ] },
@@ -117,22 +138,32 @@ export const clueWords = withHistory<ClueWordsState, ClueWordsConfig>({
     ],
   },
   seats: SEATS.map((id) => ({ id, label: `${LABEL[id]} (${TEAM_NAMES[teamOf(id)!]})` })) as SeatDef[],
-  defaultConfig: {},
-  parseConfig: () => ({}),
-  describeConfig: () => 'Family words · 5×5 board',
+  defaultConfig: { custom: [] },
+  parseConfig(raw) {
+    const r = (raw ?? {}) as Partial<ClueWordsConfig> & { custom?: unknown };
+    const custom = typeof r.custom === 'string' ? tidyWords(r.custom) : Array.isArray(r.custom) ? tidyWords(r.custom.join(', ')) : [];
+    return { custom };
+  },
+  configError(raw) {
+    const r = (raw ?? {}) as { custom?: unknown };
+    if (typeof r.custom === 'string' && r.custom.length > 2000) return 'Keep your own words to 2,000 characters';
+    if (typeof r.custom === 'string' && r.custom.trim() && !tidyWords(r.custom).length) return 'Use words of 2-24 letters, one per line or separated by commas';
+    return null;
+  },
+  describeConfig: (c) => `Family words · 5×5 board${c.custom.length ? ' + own words' : ''}`,
 
-  create(_config, _now, ctx) {
+  create(config, _now, ctx) {
     const order = [...ctx.seats];
     const team = Object.fromEntries(order.map((p) => [p, teamOf(p) ?? 0])) as Record<SeatId, CwTeam>;
     const spymaster = {
       0: order.find((p) => team[p] === 0) ?? SEATS[0],
       1: order.find((p) => team[p] === 1) ?? SEATS[1],
     } as Record<CwTeam, SeatId>;
-    const deck = shuffle(ctx.random);
+    const deck = shuffle(config, ctx.random);
     const cards = deck.slice(0, 25).map((word, i): CwCard => ({
       word, kind: i < 9 ? 0 : i < 17 ? 1 : i < 24 ? 'neutral' : 'assassin', revealed: false,
     }));
-    return { config: {}, order, team, spymaster, cards, turnTeam: 0, clue: null, found: { 0: 0, 1: 0 }, lines: ['The Sun team starts.'], result: null };
+    return { config, order, team, spymaster, cards, turnTeam: 0, clue: null, found: { 0: 0, 1: 0 }, lines: ['The Sun team starts.'], result: null };
   },
 
   act(s, seat, action, _now, _ctx) {
