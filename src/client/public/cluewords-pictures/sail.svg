@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 140" aria-hidden="true" focusable="false">
+<style>.ink{stroke:#2A2219;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.thin{stroke-width:1.6}.a{fill:#F0A53C}.t{fill:#3FB3A2}.v{fill:#9B7BE0}.r{fill:#E07A8F}.s{fill:#8FC9E8}.g{fill:#7FA65A}.w{fill:#FBF7EC}.k{fill:#2A2219}.y{fill:#F2D64B}</style>
+<rect x="2" y="2" width="96" height="136" rx="11" fill="#FBF7EC" stroke="#8A6440" stroke-width="4"/>
+<rect x="8" y="8" width="84" height="124" rx="7" fill="none" stroke="#DCCDB0" stroke-width="1.5"/>
+<path d="M17 119h66" fill="none" stroke="#E4D8BF" stroke-width="1.5" stroke-linecap="round"/>
+<g fill="#A97F57" opacity=".85"><circle cx="43" cy="128" r="1.7"/><circle cx="47" cy="128" r="1.7"/><circle cx="51" cy="128" r="1.7"/><circle cx="55" cy="128" r="1.7"/></g>
+<g class="ink" fill="none" transform="translate(10 23)"><path d="M40 8v50"/><path d="M38 12L20 54h18z" class="w"/><path d="M42 16l18 38H42z" class="r"/><path d="M12 58h56l-10 12H22z" class="a"/><path d="M8 74c8-4 14-4 20 0 8-4 16-4 24 0"/></g>
+</svg>

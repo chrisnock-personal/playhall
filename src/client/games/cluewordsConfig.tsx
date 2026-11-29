@@ -21,10 +21,12 @@ export function ClueWordsConfigPicker({ value, onChange, disabled }: {
   return (
     <>
       <p className="hint">Four players in two teams: Amber & Violet (Sun) against Teal & Rose (Moon). One clue-giver on each side sees the key; the other two guess. Family word list, 5×5 board. No bots or model players yet.</p>
+      <label className="check"><input type="checkbox" disabled={disabled} checked={!!current.picture}
+        onChange={(e) => onChange({ ...current, picture: e.target.checked })} /> Picture cards (word labels hidden)</label>
       <label className="field"><span>Your own words (optional)</span>
         <textarea value={custom} disabled={disabled} maxLength={2000} rows={3} placeholder="One word per line, or separated by commas"
           onChange={(e) => { setCustom(e.target.value); onChange({ ...current, custom: e.target.value }); }} />
-        <span className="hint">Added to the built-in list, up to {CUSTOM_MAX} words. Duplicates and invalid words are ignored.</span>
+        <span className="hint">Added to the built-in list, up to {CUSTOM_MAX} words. Duplicates and invalid words are ignored. In picture mode, words without a card get a fallback picture.</span>
       </label>
     </>
   );

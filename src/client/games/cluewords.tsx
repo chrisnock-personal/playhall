@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { TEAM_NAMES, targetOf, type ClueWordsView, type CwCard, type CwTeam } from '../../shared/games/cluewords';
 import type { GameClient, StageProps } from './types';
+import { PICTURE_FALLBACK, pictureFor } from './cluewordsPictures';
 import { GameActions, PlayerStrip } from '../kit/kit';
 import { ClueWordsConfigPicker } from './cluewordsConfig';
 import './cluewords.css';
@@ -53,14 +54,17 @@ function ClueWordsStage({ snap, send, receivedAt }: StageProps) {
           {!playing && !v.result && 'Start a game to lay out the board.'}
         </div>
 
-        <div className="cw-grid" aria-label="The word board">
+        <div className="cw-grid" aria-label={v.picture ? 'The picture board' : 'The word board'}>
           {v.cards.map((c, i) => {
             const shown = c.revealed || c.kind !== null;
             const can = canGuess && !c.revealed;
+            // Picture mode hides the label from players, including screen readers;
+            // the word stays in the view so the server-side bots can still read it.
+            const label = v.picture ? `Card ${i + 1}` : c.word;
             return (
-              <button key={i} className={`cw-card${c.revealed ? ` revealed ${kindClass(c.kind!)}` : ''}${c.kind !== null && !c.revealed ? ` key ${kindClass(c.kind)}` : ''}${can ? ' can-guess' : ''}`}
-                disabled={!can} aria-label={`${c.word}${shown ? `, ${kindName(c.kind!)}` : ''}`} onClick={() => act(send, { type: 'guess', card: i })}>
-                <span>{c.word}</span>
+              <button key={i} className={`cw-card${v.picture ? ' picture' : ''}${c.revealed ? ` revealed ${kindClass(c.kind!)}` : ''}${c.kind !== null && !c.revealed ? ` key ${kindClass(c.kind)}` : ''}${can ? ' can-guess' : ''}`}
+                disabled={!can} aria-label={`${label}${shown ? `, ${kindName(c.kind!)}` : ''}`} onClick={() => act(send, { type: 'guess', card: i })}>
+                {v.picture ? <img className="cw-picture" src={pictureFor(c.word) ?? PICTURE_FALLBACK} alt="" /> : <span>{c.word}</span>}
                 {shown && <small>{kindName(c.kind!)}</small>}
               </button>
             );

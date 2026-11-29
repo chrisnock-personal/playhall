@@ -46,6 +46,16 @@
   gap: 3px;
 }
 
+.cw-card.picture {
+  min-height: 84px;
+}
+
+.cw-picture {
+  width: 100%;
+  max-height: 74px;
+  object-fit: contain;
+}
+
 .cw-card small {
   font-size: 10px;
   font-weight: 500;
