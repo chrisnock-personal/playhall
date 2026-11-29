@@ -14,7 +14,8 @@
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test 'src/**/*.test.ts'",
-    "demo": "tsx src/server/demo.ts"
+    "demo": "tsx src/server/demo.ts",
+    "openbor:spike": "tsx src/server/openbor/run-spike.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
