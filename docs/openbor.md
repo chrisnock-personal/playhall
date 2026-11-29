@@ -123,3 +123,23 @@ then reused by phase 3.
 3. Send key presses from a second browser over a data channel; measure
    end-to-end latency with an on-screen timer.
 4. Four players at once; CPU and memory per runner.
+
+## Spike status (#7, first PR)
+
+Code for the first spike step only, behind `PLAYHALL_OPENBOR_SPIKE=1`, not
+wired into the server:
+
+- `src/server/openbor/keymap.ts`: default key bindings for P1-P4 (no duplicate
+  keys, checked by a test), input validation, and key changes only (held keys
+  aren't re-sent).
+- `src/server/openbor/spike.ts`: the Xvfb, engine and xdotool commands (built as
+  argument lists, no shell).
+- `npm run openbor:spike`: starts Xvfb and `OPENBOR_BIN` (a local build, not in
+  the repo), then reads `{"slot":1,"buttons":["attack"]}` lines on stdin and
+  presses the keys on the virtual display. Needs `Xvfb` and `xdotool` installed.
+  Optional: `OPENBOR_DISPLAY`, `OPENBOR_WIDTH`/`OPENBOR_HEIGHT`, `OPENBOR_ARGS`.
+
+Not in this PR: LiveKit streaming, the podman runner, the admin OpenBOR page,
+mod import, and latency measurement. Still to confirm on a real build: the
+engine's launch arguments and how to set the four key bindings from a config
+file rather than its menus.
