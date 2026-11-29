@@ -191,8 +191,9 @@ gives one word and a number; their guesser reveals up to one more word than
 that number, stopping when they like. Finding every word wins for the side;
 revealing a neutral or enemy word passes the turn, and the spy loses at once.
 Clue-givers and watchers see the key, guessers see only the words; each side has a team
-chat its clue-giver can read but not write, so it can't carry answers). No bots, AI, picture mode or custom word lists
-yet. Both team mates score the win.
+chat its clue-giver can read but not write, so it can't carry answers). A
+rule bot gives safe clues and follows them; an AI player can use the server's
+model. No picture mode or custom word lists yet. Both team mates score the win.
 **What Am I?** (#48, 3-8 players, a talking party game: everyone sees your word
 but you. On your turn you ask a short question, the others answer yes, no or
 maybe with buttons and talk it over at the table, then you guess. Each player
