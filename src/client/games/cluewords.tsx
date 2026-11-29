@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { TEAM_NAMES, targetOf, type ClueWordsView, type CwCard, type CwTeam } from '../../shared/games/cluewords';
 import type { GameClient, StageProps } from './types';
 import { GameActions, PlayerStrip } from '../kit/kit';
+import { ClueWordsConfigPicker } from './cluewordsConfig';
 import './cluewords.css';
 
 const kindName = (kind: CwCard['kind']) => kind === 'assassin' ? 'Spy' : kind === 'neutral' ? 'Neutral' : `${TEAM_NAMES[kind]} word`;
@@ -107,5 +108,5 @@ export const clueWordsClient: GameClient = {
     if (!v || !(seatId in v.teams)) return null;
     return <span className="piece-count">{TEAM_NAMES[v.teams[seatId]]} · {seatId === v.spymaster[v.teams[seatId]] ? 'clue-giver' : 'guesser'}</span>;
   },
-  ConfigPicker: () => <p className="hint">Four players in two teams: Amber & Violet (Sun) against Teal & Rose (Moon). One clue-giver on each side sees the key; the other two guess. Family word list, 5×5 board. No bots or model players yet.</p>,
+  ConfigPicker: ClueWordsConfigPicker,
 };

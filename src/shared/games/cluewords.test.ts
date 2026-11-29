@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { GameContext } from '../game';
-import { clueWords, PAIRS, SEATS, TEAM_NAMES, targetOf, type CardKind, type ClueWordsState, type ClueWordsView } from './cluewords';
+import { clueWords, CUSTOM_MAX, PAIRS, SEATS, TEAM_NAMES, targetOf, wordsFor, type CardKind, type ClueWordsConfig, type ClueWordsState, type ClueWordsView } from './cluewords';
 
 function seeded(seed: number) {
   return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 }
 
+const config = (over: Partial<ClueWordsConfig> = {}): ClueWordsConfig => ({ ...clueWords.defaultConfig, ...over });
 const context = (): GameContext => ({ seats: [...SEATS], random: seeded(7) });
 
 function apply(s: ClueWordsState, seat: string, action: unknown, ctx: GameContext): ClueWordsState {
@@ -40,9 +41,51 @@ test('four seats in two teams, with a 25-word board and one spy', () => {
   assert.match(clueWords.describeConfig(clueWords.defaultConfig), /5×5/);
 });
 
+test('host settings: own words are tidied, capped and described', () => {
+  assert.deepEqual(clueWords.parseConfig({ custom: ' cat, dog\ncat ;  bad-word!\nANCHOR' }).custom, ['CAT', 'DOG', 'ANCHOR']);
+  assert.deepEqual(clueWords.parseConfig({ custom: ['bicycle', 'BICYCLE', 'snow white'] }).custom, ['BICYCLE', 'SNOW WHITE']);
+  assert.deepEqual(clueWords.parseConfig({}).custom, []);
+  assert.deepEqual(clueWords.parseConfig(null).custom, []);
+  assert.equal(clueWords.configError!({ custom: '! ?' }), 'Use words of 2-24 letters, one per line or separated by commas');
+  assert.equal(clueWords.configError!({ custom: 'x'.repeat(2001) }), 'Keep your own words to 2,000 characters');
+  assert.equal(clueWords.configError!({ custom: '' }), null);
+  assert.equal(clueWords.describeConfig(config()), 'Family words · 5×5 board');
+  assert.match(clueWords.describeConfig(config({ custom: ['TACO'] })), /\+ own words/);
+  const many = Array.from({ length: CUSTOM_MAX + 10 }, (_, i) => `W${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + i % 26)}`);
+  assert.equal(clueWords.parseConfig({ custom: many.join(',') }).custom.length, CUSTOM_MAX, 'no more than 60 own words are kept');
+});
+
+test('own words join the deck without duplicates; no settings means the original deck', () => {
+  const built = wordsFor(config());
+  assert.equal(built.length, 101);
+  assert.equal(built[0], 'ANCHOR');
+  assert.equal(built.at(-1), 'ZEBRA');
+  const merged = wordsFor(clueWords.parseConfig({ custom: ['anchor', 'CAT', 'cat', 'SNOW WHITE'] }));
+  assert.deepEqual(merged.slice(0, built.length), built, 'built-in words keep their order');
+  assert.deepEqual(merged.slice(built.length), ['CAT', 'SNOW WHITE']);
+
+  const ctx = { seats: [...SEATS], random: () => 0 } as GameContext;
+  // Draw the last card (CAT) first, then leave the rest of the deck alone.
+  const customCtx = (): GameContext => {
+    let draws = 0;
+    return { seats: [...SEATS], random: () => draws++ === 0 ? 0 : 0.999999 };
+  };
+  const s = clueWords.create(config({ custom: ['CAT'] }), 0, customCtx());
+  assert.deepEqual(s.config, { custom: ['CAT'] });
+  assert.ok(s.cards.every((c) => wordsFor(s.config).includes(c.word)));
+  assert.ok(s.cards.some((c) => c.word === 'CAT'), 'a host word can land on the board');
+  assert.deepEqual(
+    clueWords.create(config(), 0, ctx).cards.map((c) => c.word),
+    clueWords.create(config({ custom: [] }), 0, ctx).cards.map((c) => c.word),
+    'the default board is unchanged',
+  );
+  const frames = clueWords.replay!(s);
+  assert.deepEqual(frames[0], clueWords.view(clueWords.create(s.config, 0, customCtx()), 0, null), 'replays use the same own words');
+});
+
 test('only the clue-giver may give a one-word clue with a valid number', () => {
   const ctx = context();
-  let s = clueWords.create({}, 0, ctx);
+  let s = clueWords.create(config(), 0, ctx);
   assert.ok('error' in clueWords.act(s, 'violet', { type: 'clue', word: 'BOAT', count: 1 }, 0, ctx));
   assert.ok('error' in clueWords.act(s, 'amber', { type: 'clue', word: 'two words', count: 1 }, 0, ctx));
   assert.ok('error' in clueWords.act(s, 'amber', { type: 'clue', word: 'BOAT', count: 10 }, 0, ctx));
@@ -55,7 +98,7 @@ test('only the clue-giver may give a one-word clue with a valid number', () => {
 
 test('guessers use their allowance, and a miss or stop passes the turn', () => {
   const ctx = context();
-  let s = clueWords.create({}, 0, ctx);
+  let s = clueWords.create(config(), 0, ctx);
   const own = s.cards.findIndex((c) => c.kind === 0);
   const enemy = s.cards.findIndex((c) => c.kind === 1);
   const neutral = s.cards.findIndex((c) => c.kind === 'neutral');
@@ -86,7 +129,7 @@ test('guessers use their allowance, and a miss or stop passes the turn', () => {
 
 test('a wrong number of guesses ends the turn after the allowance', () => {
   const ctx = context();
-  let s = clueWords.create({}, 0, ctx);
+  let s = clueWords.create(config(), 0, ctx);
   const own = s.cards.map((c, i) => c.kind === 0 ? i : -1).filter((i) => i >= 0);
   s = apply(s, 'amber', { type: 'clue', word: 'BOAT', count: 1 }, ctx);
   s = apply(s, 'violet', { type: 'guess', card: own[0] }, ctx);
@@ -98,7 +141,7 @@ test('a wrong number of guesses ends the turn after the allowance', () => {
 
 test('finding every word wins as a team, and the spy loses instantly', () => {
   const ctx = context();
-  let s = clueWords.create({}, 0, ctx);
+  let s = clueWords.create(config(), 0, ctx);
   const own = s.cards.map((c, i) => c.kind === 0 ? i : -1).filter((i) => i >= 0);
   s = apply(s, 'amber', { type: 'clue', word: 'SUNSHINE', count: own.length }, ctx);
   for (const card of own) s = apply(s, 'violet', { type: 'guess', card }, ctx);
@@ -109,7 +152,7 @@ test('finding every word wins as a team, and the spy loses instantly', () => {
   assert.equal(TEAM_NAMES[0], 'Sun');
   assert.ok('error' in clueWords.act(s, 'teal', { type: 'clue', word: 'NIGHT', count: 1 }, 0, ctx), 'the game is over');
 
-  let lost = clueWords.create({}, 0, ctx);
+  let lost = clueWords.create(config(), 0, ctx);
   const spy = lost.cards.findIndex((c) => c.kind === 'assassin');
   lost = apply(lost, 'amber', { type: 'clue', word: 'BOAT', count: 1 }, ctx);
   lost = apply(lost, 'violet', { type: 'guess', card: spy }, ctx);
@@ -121,7 +164,7 @@ test('finding every word wins as a team, and the spy loses instantly', () => {
 
 test('only clue-givers and watchers see the key; revealed words show their side', () => {
   const ctx = context();
-  let s = clueWords.create({}, 0, ctx);
+  let s = clueWords.create(config(), 0, ctx);
   const own = s.cards.findIndex((c) => c.kind === 0);
   assert.ok(viewOf(s, 'violet').cards.every((c) => c.kind === null), 'a guesser sees no colours');
   assert.ok(!JSON.stringify(viewOf(s, 'violet')).includes('assassin'), 'the spy is hidden');
@@ -140,7 +183,7 @@ test('only clue-givers and watchers see the key; revealed words show their side'
 });
 
 test('each side has a team chat; its clue-giver can read but not write', () => {
-  const s = clueWords.create({}, 0, context());
+  const s = clueWords.create(config(), 0, context());
   assert.deepEqual(clueWords.teamChat!(s, 'amber'), { channel: 'team-0', label: 'Sun team', readOnly: true });
   assert.deepEqual(clueWords.teamChat!(s, 'violet'), { channel: 'team-0', label: 'Sun team' });
   assert.deepEqual(clueWords.teamChat!(s, 'teal'), { channel: 'team-1', label: 'Moon team', readOnly: true });
@@ -150,14 +193,14 @@ test('each side has a team chat; its clue-giver can read but not write', () => {
 
 test('a clue can’t be a word still hidden on the board', () => {
   const ctx = context();
-  const s = clueWords.create({}, 0, ctx);
+  const s = clueWords.create(config(), 0, ctx);
   const r = clueWords.act(s, 'amber', { type: 'clue', word: s.cards[3].word.toLowerCase(), count: 1 }, 0, ctx);
   assert.ok('error' in r && /on the board/.test(r.error));
 });
 
 test('a move timer passes the turn, and only the side to move can time out', () => {
   const ctx = context();
-  let s = clueWords.create({}, 0, ctx);
+  let s = clueWords.create(config(), 0, ctx);
   const before = clueWords.timeout!(s, 'teal', 0, ctx);
   assert.equal(before, s, 'the Moon clue-giver is not due');
   s = clueWords.timeout!(s, 'amber', 0, ctx);
@@ -171,7 +214,7 @@ test('a move timer passes the turn, and only the side to move can time out', () 
 
 test('replays show the watcher’s view after each clue, guess and timeout', () => {
   const ctx = context();
-  let s = clueWords.create({}, 0, ctx);
+  let s = clueWords.create(config(), 0, ctx);
   const own = s.cards.findIndex((c) => c.kind === 0);
   s = apply(s, 'amber', { type: 'clue', word: 'BOAT', count: 1 }, ctx);
   s = apply(s, 'violet', { type: 'guess', card: own }, ctx);
@@ -180,7 +223,7 @@ test('replays show the watcher’s view after each clue, guess and timeout', () 
   s = apply(s, 'rose', { type: 'stop' }, ctx);
   const frames = clueWords.replay!(s);
   assert.equal(frames.length, s.history!.steps.length + 1);
-  assert.deepEqual(frames[0], clueWords.view(clueWords.create({}, 0, context()), 0, null), 'the same starting board');
+  assert.deepEqual(frames[0], clueWords.view(clueWords.create(config(), 0, context()), 0, null), 'the same starting board');
   assert.deepEqual(frames.at(-1), clueWords.view(s, 0, null));
   assert.deepEqual(clueWords.replay!({ ...s, history: undefined }), [], 'older saves have no replay');
 });
