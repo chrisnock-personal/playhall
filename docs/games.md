@@ -201,8 +201,9 @@ has one turn; a correct guess takes a place by how few questions it took (one gu
 per question; a wrong one is free), with
 a shared place on a tie. Watchers see every word. The host picks a family word
 category or adds their own words, and can opt into a grown-up life deck
-(work, bills, commuting, hangovers — off by default); no bots or AI yet).
-It has replays and a rules picture.
+(work, bills, commuting, hangovers — off by default). Responder bots answer
+truthfully from the word they can see, asker bots work through questions to a
+guess, and an AI player can use the server's model). It has replays and a rules picture.
 **Fill the Blank** (#47, 3-8 players, a saying game: one judge reads a question
 with a blank, everyone else slips in one of five hidden answer cards, and the
 cards are read out anonymously with letters before the judge picks a favourite

@@ -16,6 +16,7 @@ import { bridgeBot } from './games/bridge.bot';
 import { ship2shoreTalk } from './games/ship2shore.talk';
 import { fillBlankBot } from './games/filltheblank.bot';
 import { clueWordsBot } from './games/cluewords.bot';
+import { whatAmIBot } from './games/whatami.bot';
 
 /** A bot: its seat's view and its seat in, the action it takes out. */
 /** Word checks for bots of word games (on the server's word list). */
@@ -61,6 +62,7 @@ export const BOTS: Record<string, Bot> = {
   chinesecheckers: chineseCheckersBot,
   filltheblank: fillBlankBot,
   cluewords: clueWordsBot,
+  whatami: whatAmIBot,
 };
 
 /** Answering at the table: games where players ask each other things

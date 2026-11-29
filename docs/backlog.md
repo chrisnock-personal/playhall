@@ -197,7 +197,8 @@ Under our own names and artwork, like the others ([games.md](games.md)).
   category (animals, food, jobs, story characters or a mix) and can add their
   own words; an opt-in grown-up life deck (off by default) adds work, bills,
   commuting, in-laws and hangovers. Watchers see every word, and replays show
-  the watcher's view. Later: bots and AI.
+  the watcher's view. Bots answer truthfully or ask their way to a guess; an
+  AI player can use the server's model.
 
 - **Fill the Blank (#47), done 2026-11-24:** a 3-8 player saying game. A judge
   reads a question with a blank; everyone else slips in one card from a hidden

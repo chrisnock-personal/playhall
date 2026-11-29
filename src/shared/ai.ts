@@ -11,6 +11,7 @@ import { pokerAi } from './games/poker.ai';
 import { manorAi } from './games/manormystery.ai';
 import { fillBlankAi } from './games/filltheblank.ai';
 import { clueWordsAi } from './games/cluewords.ai';
+import { whatAmIAi } from './games/whatami.ai';
 
 export interface AiOption { label: string; action: unknown }
 
@@ -40,6 +41,7 @@ export const AI_GAMES: Record<string, AiGame> = {
   manormystery: manorAi,
   filltheblank: fillBlankAi,
   cluewords: clueWordsAi,
+  whatami: whatAmIAi,
 };
 
 /** What the model answers. */
