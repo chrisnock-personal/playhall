@@ -184,8 +184,9 @@ Under our own names and artwork, like the others ([games.md](games.md)).
   guess when ready. One turn each; a correct guess takes a place by how few
   questions it took, with shared places on ties. The host picks a family word
   category (animals, food, jobs, story characters or a mix) and can add their
-  own words. Watchers see every word, and replays show the watcher's view.
-  Later: bots, AI and an adult deck.
+  own words; an opt-in grown-up life deck (off by default) adds work, bills,
+  commuting, in-laws and hangovers. Watchers see every word, and replays show
+  the watcher's view. Later: bots and AI.
 
 - **Fill the Blank (#47), done 2026-11-24:** a 3-8 player saying game. A judge
   reads a question with a blank; everyone else slips in one card from a hidden
