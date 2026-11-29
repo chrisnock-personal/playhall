@@ -7,7 +7,7 @@ import { clueWords, type ClueWordsState, type ClueWordsView } from './cluewords'
 
 const names = { amber: 'Sam', teal: 'Alex', violet: 'Vic', rose: 'Priya' };
 const ctx = { seats: ['amber', 'teal', 'violet', 'rose'], random: Math.random, names };
-const start = (): ClueWordsState => clueWords.create({}, 0, ctx) as ClueWordsState;
+const start = (): ClueWordsState => clueWords.create({ ...clueWords.defaultConfig }, 0, ctx) as ClueWordsState;
 const view = (s: ClueWordsState, seat: string) => clueWords.view(s, 0, seat) as ClueWordsView;
 
 test('the clue-giver gets numbered safe clues from its own key', () => {

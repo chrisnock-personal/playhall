@@ -7,7 +7,7 @@ import { clueWords, type ClueWordsState, type ClueWordsView } from './cluewords'
 
 const seats = ['amber', 'teal', 'violet', 'rose'];
 const ctx = { seats, random: Math.random, names: { amber: 'Sam', teal: 'Alex', violet: 'Vic', rose: 'Priya' } };
-const start = (): ClueWordsState => clueWords.create({}, 0, ctx) as ClueWordsState;
+const start = (): ClueWordsState => clueWords.create({ ...clueWords.defaultConfig }, 0, ctx) as ClueWordsState;
 const view = (s: ClueWordsState, seat: string) => clueWords.view(s, 0, seat) as ClueWordsView;
 const act = (s: ClueWordsState, seat: string, action: unknown): ClueWordsState => {
   const r = clueWords.act(s, seat, action, 0, ctx);
@@ -58,7 +58,7 @@ test('guessers stop rather than spend the bonus guess or guess without a clue', 
 test('bot-only Clue Words finishes with every move accepted', () => {
   const random = (() => { let seed = 7; return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; })();
   const local = { ...ctx, random };
-  let s = clueWords.create({}, 0, local) as ClueWordsState;
+  let s = clueWords.create({ ...clueWords.defaultConfig }, 0, local) as ClueWordsState;
   for (let i = 0; i < 200 && !s.result; i++) {
     const seat = clueWords.turn!(s)[0];
     const action = clueWordsBot(clueWords.view(s, 0, seat), seat, random);
