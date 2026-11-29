@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { GameContext } from '../game';
-import { whatAmI, MIN_PLAYERS, MAX_PLAYERS, SEATS, type WhatAmIConfig, type WhatAmIState, type WhatAmIView } from './whatami';
+import { ADULT_WORDS, CATEGORIES, whatAmI, wordsFor, MIN_PLAYERS, MAX_PLAYERS, SEATS, type WhatAmIConfig, type WhatAmIState, type WhatAmIView } from './whatami';
 
 function seeded(seed: number) {
   return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -37,6 +37,46 @@ test('host settings: seat count, category and own words are cleaned and describe
   assert.equal(whatAmI.configError!({ custom: '' }), null);
   assert.match(whatAmI.describeConfig(config({ players: 6, category: 'food', custom: ['TACO'] })), /6 players · Food \+ own words/);
   assert.ok(whatAmI.parseConfig({ custom: 'BICYCLE' }).custom.length === 1);
+});
+
+test('the grown-up deck is opt-in: family games never draw adult words', () => {
+  assert.equal(whatAmI.defaultConfig.adult, false);
+  assert.equal(whatAmI.parseConfig({}).adult, false);
+  assert.equal(whatAmI.parseConfig({ adult: 'yes' }).adult, false, 'only a real boolean opens the deck');
+  assert.equal(whatAmI.parseConfig({ adult: false, category: 'adult' }).category, 'mixed', 'the adult category needs the toggle');
+  assert.deepEqual(whatAmI.parseConfig({ adult: true, category: 'adult' }), {
+    players: 4, category: 'adult', adult: true, custom: [],
+  });
+  for (const category of CATEGORIES) {
+    const pool = wordsFor(config({ category }));
+    for (const word of ADULT_WORDS) assert.ok(!pool.includes(word), `${category} must not include ${word}`);
+  }
+  const s = whatAmI.create(config(), 0, context());
+  for (const word of Object.values(s.words)) assert.ok(!ADULT_WORDS.includes(word), 'the default draw stays family-friendly');
+  // Old saves and hand-made configs must fall back too, even if they name 'adult'.
+  const legacy = wordsFor({ ...config(), category: 'adult', adult: false } as WhatAmIConfig);
+  assert.ok(!legacy.some((word) => ADULT_WORDS.includes(word)), 'toggle off beats a saved adult category');
+  assert.ok(legacy.includes('PENGUIN'), 'it falls back to the family mix');
+});
+
+test('a host can enable the grown-up life deck, and own words still work', () => {
+  const parsed = whatAmI.parseConfig({ adult: true, category: 'adult', custom: 'ANNIVERSARY, one-off' });
+  assert.deepEqual(parsed.custom, ['ANNIVERSARY', 'ONE-OFF']);
+  const pool = wordsFor(parsed);
+  assert.ok(ADULT_WORDS.every((word) => pool.includes(word)), 'the curated grown-up words are all there');
+  assert.ok(!pool.includes('PENGUIN'), 'family words do not mix into the adult deck');
+  assert.ok(pool.includes('ANNIVERSARY'), 'custom words join the adult deck');
+  const s = whatAmI.create(parsed, 0, context(parsed));
+  for (const word of Object.values(s.words)) assert.ok(pool.includes(word), 'dealt words come from the enabled pool');
+  assert.match(whatAmI.describeConfig(parsed), /4 players · Grown-up life \+ own words/);
+
+  // Switching the option on does not silently change a family category.
+  for (const word of wordsFor(config({ adult: true, category: 'mixed' }))) {
+    assert.ok(!ADULT_WORDS.includes(word), 'family mix stays family even with the option on');
+  }
+  const own = wordsFor(config({ custom: ['BICYCLE'] }));
+  assert.ok(own.includes('BICYCLE') && own.includes('PENGUIN'));
+  assert.ok(!own.some((word) => ADULT_WORDS.includes(word)), 'custom words do not open the adult deck');
 });
 
 test('every player sees other people’s words but not their own; watchers see all', () => {

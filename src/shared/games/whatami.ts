@@ -8,33 +8,46 @@ import { score } from '../scoring';
 import { randInt, withHistory, type GameHistory } from './history';
 
 export type Answer = 'yes' | 'no' | 'maybe';
-export type Category = 'mixed' | 'animals' | 'food' | 'jobs' | 'characters';
+export type Category = 'mixed' | 'animals' | 'food' | 'jobs' | 'characters' | 'adult';
 export type Phase = 'question' | 'answers' | 'over';
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 8;
 export const QUESTION_MAX = 40;
 export const CUSTOM_MAX = 60;
+/** The family categories offered by default. The adult deck is opt-in only. */
 export const CATEGORIES: Category[] = ['mixed', 'animals', 'food', 'jobs', 'characters'];
+export const ALL_CATEGORIES: Category[] = [...CATEGORIES, 'adult'];
 export const CATEGORY_LABEL: Record<Category, string> = {
-  mixed: 'Family mix', animals: 'Animals', food: 'Food', jobs: 'Jobs', characters: 'Story characters',
+  mixed: 'Family mix', animals: 'Animals', food: 'Food', jobs: 'Jobs', characters: 'Story characters', adult: 'Grown-up life',
 };
 export const SEATS: SeatDef[] = [
   { id: 'amber', label: 'Amber' }, { id: 'teal', label: 'Teal' }, { id: 'violet', label: 'Violet' }, { id: 'rose', label: 'Rose' },
   { id: 'lime', label: 'Lime' }, { id: 'blue', label: 'Blue' }, { id: 'red', label: 'Red' }, { id: 'slate', label: 'Slate' },
 ];
 
-/** Our own family-friendly words. No adult deck; hosts can add their own. */
-const WORDS: Record<Exclude<Category, 'mixed'>, string[]> = {
+/** Our own family-friendly words. Nothing here is shared with the adult deck. */
+const FAMILY_WORDS: Record<Exclude<Category, 'mixed' | 'adult'>, string[]> = {
   animals: ['ELEPHANT', 'KANGAROO', 'DOLPHIN', 'PENGUIN', 'GIRAFFE', 'TORTOISE', 'BUTTERFLY', 'OCTOPUS', 'HAMSTER', 'EAGLE', 'CROCODILE', 'OWL'],
   food: ['PIZZA', 'TACO', 'PANCAKE', 'POPCORN', 'ICE CREAM', 'SUSHI', 'WAFFLE', 'CHOCOLATE', 'BANANA', 'CARROT', 'MUFFIN', 'NOODLES'],
   jobs: ['TEACHER', 'DOCTOR', 'CHEF', 'PILOT', 'FARMER', 'ARTIST', 'PLUMBER', 'DENTIST', 'ASTRONAUT', 'LIBRARIAN', 'BAKER', 'ENGINEER'],
   characters: ['CINDERELLA', 'SNOW WHITE', 'RAPUNZEL', 'ROBIN HOOD', 'DRACULA', 'FRANKENSTEIN', 'MOBY DICK', 'PINOCCHIO', 'ALADDIN', 'HERCULES', 'PETER PAN', 'ODYSSEUS'],
 };
 
+/** A tasteful "grown-up life" deck: work, bills, commuting, in-laws, the
+ *  morning after. Nothing explicit or offensive; easy to swap out. */
+export const ADULT_WORDS: string[] = [
+  'TIMESHEET', 'DEADLINE', 'OVERTIME', 'RENT', 'INVOICE', 'TAX RETURN',
+  'BANK STATEMENT', 'COMMUTE', 'RUSH HOUR', 'MOTHER-IN-LAW', 'BROTHER-IN-LAW', 'HANGOVER',
+];
+
+const WORDS: Record<Exclude<Category, 'mixed'>, string[]> = { ...FAMILY_WORDS, adult: ADULT_WORDS };
+
 export interface WhatAmIConfig {
   players: number;
   category: Category;
+  /** Opt-in for the grown-up life deck; missing means off (older saves). */
+  adult?: boolean;
   /** Upper-case host words, already cleaned by parseConfig. */
   custom: string[];
 }
@@ -95,7 +108,11 @@ function tidyWords(raw: string): string[] {
 }
 
 export const wordsFor = (config: WhatAmIConfig): string[] => {
-  const built = config.category === 'mixed' ? Object.values(WORDS).flat() : WORDS[config.category];
+  // A saved config, or a hand-made one, must never reach the adult deck
+  // unless the host opted in. With the toggle off, 'adult' is just the
+  // family mix; with it on, only the chosen category uses the adult words.
+  const category = config.adult ? config.category : config.category === 'adult' ? 'mixed' : config.category;
+  const built = category === 'mixed' ? Object.values(FAMILY_WORDS).flat() : WORDS[category];
   return [...new Set([...built, ...config.custom])];
 };
 
@@ -176,7 +193,7 @@ export const whatAmI = withHistory<WhatAmIState, WhatAmIConfig>({
     sections: [
       { title: 'The word', points: [
         'Each player is given a word. Everyone else sees it; you never do until your turn is over. Watchers see every word.',
-        'The host picks a family word category (animals, food, jobs, story characters or a mix) and can add their own words.',
+        'The host picks a family word category (animals, food, jobs, story characters or a mix) and can add their own words. They can opt into a grown-up life deck (work, bills, commuting, in-laws) instead; it is off by default.',
       ] },
       { title: 'Asking and answering', points: [
         'On your turn, type one short question and the other players answer yes, no or maybe with buttons. Talk it over in table chat or voice as well.',
@@ -192,14 +209,17 @@ export const whatAmI = withHistory<WhatAmIState, WhatAmIConfig>({
   seats: SEATS,
   minPlayers: MIN_PLAYERS,
   seatsFor: (config) => SEATS.slice(0, config.players),
-  defaultConfig: { players: 4, category: 'mixed', custom: [] },
+  defaultConfig: { players: 4, category: 'mixed', adult: false, custom: [] },
   parseConfig(raw) {
     const r = (raw ?? {}) as Partial<WhatAmIConfig> & { custom?: unknown };
     const players = typeof r.players === 'number' && Number.isInteger(r.players)
       ? clamp(r.players, MIN_PLAYERS, MAX_PLAYERS) : 4;
-    const category = CATEGORIES.includes(r.category as Category) ? r.category as Category : 'mixed';
+    const adult = r.adult === true;
+    // The grown-up category only exists when the host has opted in.
+    const category = (adult ? ALL_CATEGORIES : CATEGORIES).includes(r.category as Category)
+      ? r.category as Category : 'mixed';
     const custom = typeof r.custom === 'string' ? tidyWords(r.custom) : Array.isArray(r.custom) ? tidyWords(r.custom.join(', ')) : [];
-    return { players, category, custom };
+    return { players, category, adult, custom };
   },
   configError(raw) {
     const r = (raw ?? {}) as { custom?: unknown };
@@ -207,7 +227,7 @@ export const whatAmI = withHistory<WhatAmIState, WhatAmIConfig>({
     if (typeof r.custom === 'string' && r.custom.trim() && !tidyWords(r.custom).length) return 'Use words of 2-24 letters, one per line or separated by commas';
     return null;
   },
-  describeConfig: (c) => `${c.players} players · ${CATEGORY_LABEL[c.category]}${c.custom.length ? ' + own words' : ''}`,
+  describeConfig: (c) => `${c.players} players · ${CATEGORY_LABEL[c.category]}${c.adult && c.category !== 'adult' ? ' + grown-up option' : ''}${c.custom.length ? ' + own words' : ''}`,
 
   create(config, _now, ctx) {
     const order = ctx.seats.slice(0, config.players);
