@@ -59,7 +59,7 @@ what it needs, and its own side-panel tab.
 | OpenBOR room | An OpenBOR engine in a container on the server, streamed | The engine | Beat-'em-ups (players import their own) | 3 |
 | Share a local game | The host's PC | The game itself | Anything with local multiplayer on Windows | 4 |
 | Web game plug-in | Sandboxed frame in each browser, bridged to the room | The host's copy, or a server module | Any HTML5 game, third-party ones included | 5 |
-| Built-in real-time | Server ticks | Server | Pong-style | not scheduled ([backlog](backlog.md)) |
+| Built-in real-time | Server ticks | Server | Pong | 1 (Pong) |
 
 The room engine (seats, host, queue, chat, voice) doesn't change by type; only
 the stage and the game's tabs do.

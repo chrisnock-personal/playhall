@@ -1,0 +1,56 @@
+.pong-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: min(100%, 900px);
+  margin: 0 auto;
+}
+
+.pong-score {
+  display: flex;
+  justify-content: center;
+  gap: 2rem;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pong-point.amber { color: var(--amber, #e0a33a); }
+.pong-point.teal { color: var(--teal, #38bdb1); }
+
+.pong-court {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 2px solid var(--line, #475569);
+  border-radius: 0.5rem;
+  background: #101922;
+}
+
+.pong-net {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  border-left: 2px dashed rgba(255, 255, 255, 0.25);
+}
+
+.pong-paddle,
+.pong-ball {
+  position: absolute;
+  border-radius: 999px;
+}
+
+.pong-paddle.amber { background: var(--amber, #e0a33a); }
+.pong-paddle.teal { background: var(--teal, #38bdb1); }
+.pong-ball { background: #f8fafc; box-shadow: 0 0 0.6rem rgba(255, 255, 255, 0.5); }
+
+.pong-controls {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.pong-hold {
+  min-width: 4rem;
+  min-height: 3rem;
+  font-size: 1.5rem;
+  touch-action: none;
+}

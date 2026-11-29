@@ -16,7 +16,7 @@ export const MAX_WINS = 200;
 
 export const DEFAULT_LADDER: Ladder = {
   tiers: [
-    { games: ['fourinarow', 'snakes', 'ludo', 'colourclash', 'whodat', 'bingo'], wins: 3 },
+    { games: ['fourinarow', 'snakes', 'ludo', 'colourclash', 'whodat', 'bingo', 'pong'], wins: 3 },
     { games: ['checkers', 'seabattle', 'hearts', 'poophead', 'thirtyone', 'chinesecheckers'], wins: 8 },
     { games: ['chess', 'letterworks', 'spades', 'ginrummy', 'blackjack', 'whatami', 'filltheblank'], wins: 15 },
     { games: ['poker', 'roulette', 'craps', 'bridge', 'realmduel', 'realmbattle', 'cluewords', 'manormystery', 'ship2shore', 'cameratable'], wins: 25 },
