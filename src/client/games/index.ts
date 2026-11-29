@@ -29,6 +29,7 @@ import { clueWordsClient } from './cluewords';
 import { whatAmIClient } from './whatami';
 import { fillTheBlankClient } from './filltheblank';
 import { pongClient } from './pong';
+import { bountyBoardClient } from './bountyboard';
 
 export const GAME_CLIENTS: Record<string, GameClient> = {
   [chessClient.id]: chessClient,
@@ -61,6 +62,7 @@ export const GAME_CLIENTS: Record<string, GameClient> = {
   [whatAmIClient.id]: whatAmIClient,
   [fillTheBlankClient.id]: fillTheBlankClient,
   [pongClient.id]: pongClient,
+  [bountyBoardClient.id]: bountyBoardClient,
 };
 
 // Pictures for the rules (#57).
