@@ -7,6 +7,8 @@
 // you) or slam (33), and stop there. Play: the usual rules of thumb.
 
 import type { SeatId } from '../game';
+import type { BotLevel } from '../bots';
+import { pick, slip } from './bot.levels';
 import type { Card } from './blackjack';
 import {
   bidRank, hcp, isBid, partnerOf, rankOf, sideOf, suitOf, trickWinner,
@@ -39,7 +41,7 @@ function partnerShows(v: BridgeView, me: SeatId): { pts: number; suits: Record<s
 }
 
 /** The bot's call. */
-export function chooseCall(v: BridgeView, me: SeatId): Call {
+export function chooseCall(v: BridgeView, me: SeatId, strict = false): Call {
   const hand = v.hand!;
   const len = lengths(hand);
   const myPts = points(hand);
@@ -54,7 +56,7 @@ export function chooseCall(v: BridgeView, me: SeatId): Call {
   // Nobody has bid: open, or pass.
   if (!bids.length) {
     if (hcp(hand) >= 15 && hcp(hand) <= 17 && balanced(hand)) return '1N';
-    if (myPts < 13 && hcp(hand) < 12) return 'P';
+    if (strict ? myPts < 13 : myPts < 13 && hcp(hand) < 12) return 'P';
     if (len.S >= 5 || len.H >= 5) return len.S >= len.H ? '1S' : '1H';
     return len.D > len.C ? '1D' : '1C';
   }
@@ -78,7 +80,7 @@ export function chooseCall(v: BridgeView, me: SeatId): Call {
     if (mySuit && total < 33 && !iBid) return bid(lowest(mySuit), mySuit);
   }
   const game = strain === 'N' ? 3 : strain === 'H' || strain === 'S' ? 4 : 5;
-  const target = total >= 37 ? 7 : total >= 33 ? 6 : total >= 26 ? game : total >= 23 ? Math.min(game, 3) : strain === 'N' ? 1 : 2;
+  const target = total >= 37 ? 7 : total >= (strict ? 34 : 33) ? 6 : total >= 26 ? game : total >= (strict ? 24 : 23) ? Math.min(game, 3) : strain === 'N' ? 1 : 2;
   // Already high enough (ours), or the other side has outbid what we want: pass.
   if (last && ours(last.seat) && Number(last.call[0]) >= target) return 'P';
   if (last && !ours(last.seat) && bidRank(last.call) >= bidRank(`${target}${strain}`)) return 'P';
@@ -143,10 +145,14 @@ export function chooseCard(v: BridgeView, me: SeatId): Card {
   return low(discards.length ? discards : legal);
 }
 
-export function bridgeBot(view: unknown, seat: SeatId): unknown | null {
+export function bridgeBot(view: unknown, seat: SeatId, random: () => number = Math.random, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as BridgeView;
   if (v.result || v.actor !== seat || !v.hand) return null;
-  if (v.phase === 'auction') return { type: 'call', call: chooseCall(v, seat) };
+  if (slip(level, random)) {
+    if (v.phase === 'auction') return { type: 'call', call: pick(v.calls, random)! };
+    if (v.legal.length) return { type: 'play', card: pick(v.legal, random)! };
+  }
+  if (v.phase === 'auction') return { type: 'call', call: chooseCall(v, seat, level === 'strong') };
   return { type: 'play', card: chooseCard(v, seat) };
 }
 

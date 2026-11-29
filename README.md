@@ -90,8 +90,9 @@ with remote players using controllers, OpenBOR rooms run on the server
   it on. A speaker button in the room mutes them or sets the volume.
 - **Computer players** in every game except Clue Words, What Am I?, Fill the Blank and the camera table. The host can put
   a bot in any free seat between games, so a small group can fill a bigger
-  table; chess, Letterworks, Manor Mystery, Four in a Row and checkers also
-  offer gentle, fair and strong levels. A bot plays from its own seat's view,
+  table; chess, Letterworks, Manor Mystery, Four in a Row, checkers and the
+  strategic card and board games also offer gentle, fair and strong levels.
+  A bot plays from its own seat's view,
   exactly what a person there would see. Games with a bot don't count for the
   leaderboards.
 - **AI players** (Ship2Shore, Hold'em and Manor Mystery so far; optional). A

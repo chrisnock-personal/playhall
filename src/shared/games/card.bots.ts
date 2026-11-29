@@ -3,6 +3,8 @@
 // own two cards and the board, never anyone else's.
 
 import type { SeatId } from '../game';
+import type { BotLevel } from '../bots';
+import { pick, slip } from './bot.levels';
 import { handValue, MIN_BET, type BlackjackView } from './blackjack';
 import { bestHand, compareRanks, type PokerView } from './poker';
 import { COLOURS, playable, type ClashView, type Colour } from './colourclash';
@@ -69,7 +71,7 @@ export function equity(hole: string[], board: string[], opponents: number, rando
   return score / trials;
 }
 
-export function pokerBot(view: unknown, seat: SeatId, random: () => number): unknown | null {
+export function pokerBot(view: unknown, seat: SeatId, random: () => number, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as PokerView;
   if (v.result || v.toAct !== seat || !v.hole) return null;
   const opponents = v.order.filter((p) => p !== seat && v.inHand[p] && !v.folded[p]).length;
@@ -77,7 +79,10 @@ export function pokerBot(view: unknown, seat: SeatId, random: () => number): unk
   const stack = v.chips[seat];
   const toCall = Math.min(v.toCall, stack);
   const potOdds = toCall / (v.pot + toCall || 1);
-  const strong = eq > 0.62 || (opponents === 1 && eq > 0.55);
+  // Gentle sometimes lets a good hand go; strong demands a bigger edge.
+  if (slip(level, random, 0.15)) return toCall > 0 ? { type: 'fold' } : { type: 'check' };
+  const edge = level === 'strong' ? 0.06 : 0;
+  const strong = eq > (0.62 + edge) || (opponents === 1 && eq > 0.55 + edge);
   if (strong && v.canRaise && stack > toCall) {
     const target = Math.max(v.minRaiseTo, (v.bet[seat] ?? 0) + toCall + Math.round(v.pot * (0.5 + random() * 0.5)));
     return target >= (v.bet[seat] ?? 0) + stack ? { type: 'allin' } : { type: 'raise', to: target };
@@ -87,7 +92,7 @@ export function pokerBot(view: unknown, seat: SeatId, random: () => number): unk
     if (v.canRaise && random() < 0.08 && stack > v.minRaiseTo) return { type: 'raise', to: v.minRaiseTo };
     return { type: 'check' };
   }
-  return eq >= potOdds - 0.03 ? { type: 'call' } : { type: 'fold' };
+  return eq >= potOdds - 0.03 + edge ? { type: 'call' } : { type: 'fold' };
 }
 
 // ---- Colour Clash: keep the colour it holds most of, wilds last ----
@@ -109,7 +114,7 @@ export function clashBot(view: unknown, seat: SeatId): unknown | null {
 
 // ---- Sea Battle: a shuffled fleet, then hunt on a checkerboard and finish off hits ----
 
-export function seaBot(view: unknown, seat: SeatId, random: () => number): unknown | null {
+export function seaBot(view: unknown, seat: SeatId, random: () => number, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as SeaView;
   if (v.result) return null;
   if (v.phase === 'placing') {
@@ -135,42 +140,54 @@ export function seaBot(view: unknown, seat: SeatId, random: () => number): unkno
     : Array.from({ length: SIZE * SIZE }, (_, i) => i).filter((i) => !tried.has(i) && (Math.floor(i / SIZE) + (i % SIZE)) % 2 === 0);
   const cells = pool.length ? pool : Array.from({ length: SIZE * SIZE }, (_, i) => i).filter((i) => !tried.has(i));
   if (!cells.length) return null;
-  return { type: 'fire', cell: cells[Math.floor(random() * cells.length)] };
+  // Gentle sometimes fires at random squares instead of hunting methodically.
+  if (slip(level, random, 0.2)) {
+    const any = Array.from({ length: SIZE * SIZE }, (_, i) => i).filter((i) => !tried.has(i));
+    if (any.length) return { type: 'fire', cell: pick(any, random)! };
+  }
+  // Strong always works through the best squares in order; fair mixes them up.
+  return { type: 'fire', cell: level === 'strong' ? cells[0] : pick(cells, random)! };
 }
 
 // ---- Realm creatures: draft from the shared pool when it's your turn ----
 
-function draftAction(d: DraftView, seat: SeatId): { type: 'draft'; kind: CreatureId } | null {
+function draftAction(d: DraftView, seat: SeatId, random: () => number, level: BotLevel): { type: 'draft'; kind: CreatureId } | null {
   if (d.next !== seat) return null;
-  const kind = bestDraft(d.pool);
+  const kind = slip(level, random, 0.25) ? pick(d.pool, random) : bestDraft(d.pool);
   return kind ? { type: 'draft', kind } : null;
 }
 
 // ---- Realm Duel: the creature that does best against what it has seen ----
 
-export function realmBot(view: unknown, seat: SeatId): unknown | null {
+export function realmBot(view: unknown, seat: SeatId, random: () => number = Math.random, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as RealmView;
   if (v.result) return null;
-  if (v.phase === 'draft' && v.draft) return draftAction(v.draft, seat);
+  if (v.phase === 'draft' && v.draft) return draftAction(v.draft, seat, random, level);
   if (v.mine || v.locked[seat]) return null;
   const mine = v.hands[seat];
   const foe = Object.entries(v.hands).find(([p]) => p !== seat)?.[1] ?? [];
   const seen = foe.filter((f): f is NonNullable<typeof f> => !!f && f.hp > 0);
-  let best = -Infinity, pick: { creature: number; style: Style } | null = null;
+  if (slip(level, random)) {
+    const alive = mine.flatMap((f, i) => f && f.hp > 0 ? [{ f, i }] : []);
+    if (alive.length) { const c = pick(alive, random)!; return { type: 'choose', creature: c.i, style: pick(STYLES, random)! }; }
+  }
+  let best = -Infinity, choice: { creature: number; style: Style } | null = null;
   mine.forEach((f, i) => {
     if (!f || f.hp <= 0) return;
     const me = CREATURES[f.kind];
-    for (const style of STYLES) {
+    // Strong only considers styles that suit it or its seen opponents.
+    const styles = level === 'strong' ? [...new Set([bestStyle(me), ...seen.map((o) => bestStyle(CREATURES[o.kind]))])] : STYLES;
+    for (const style of styles) {
       // Against creatures not seen yet: its own strength in that style.
       let s = attackValue(me, style) * 0.1 + f.hp * 0.05;
       for (const o of seen) {
         const them = CREATURES[o.kind];
         s += damage(me, them, style).damage - damage(them, me, bestStyle(them)).damage * 0.7;
       }
-      if (s > best) { best = s; pick = { creature: i, style }; }
+      if (s > best) { best = s; choice = { creature: i, style }; }
     }
   });
-  return pick ? { type: 'choose', ...(pick as object) } : null;
+  return choice ? { type: 'choose', ...(choice as object) } : null;
 }
 
 // ---- Poophead: best cards face up; play low, keep 2s and 10s back ----
@@ -192,17 +209,19 @@ export function poopheadBot(view: unknown, seat: SeatId, random: () => number): 
 
 // ---- Hearts: pass danger, duck tricks, dump points when void ----
 
-export function heartsBot(view: unknown, seat: SeatId): unknown | null {
+export function heartsBot(view: unknown, seat: SeatId, random: () => number = Math.random, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as HeartsView;
   if (v.result || !v.cards) return null;
   const rank = hRank;
   if (v.phase === 'pass') {
     if (v.yourPass) return null;
+    if (slip(level, random, 0.2)) return { type: 'pass', cards: [...v.cards].sort(() => random() - 0.5).slice(0, 3) };
     const danger = (c: string) => (c === 'QS' ? 100 : c === 'AS' || c === 'KS' ? 90 : c[1] === 'H' ? 40 + rank(c) : rank(c));
     return { type: 'pass', cards: [...v.cards].sort((a, b) => danger(b) - danger(a)).slice(0, 3) };
   }
   if (v.turn !== seat || !v.legal.length) return null;
   const legal = v.legal;
+  if (slip(level, random)) return { type: 'play', card: pick(legal, random)! };
   const low = (xs: string[]) => [...xs].sort((a, b) => rank(a) - rank(b))[0];
   const high = (xs: string[]) => [...xs].sort((a, b) => rank(b) - rank(a))[0];
   if (!v.trick.length) {
@@ -216,7 +235,7 @@ export function heartsBot(view: unknown, seat: SeatId): unknown | null {
     const under = following.filter((c) => rank(c) < winning);
     const pointsOnTable = v.trick.some((t) => t.card[1] === 'H' || t.card === 'QS');
     const last = v.trick.length === v.order.length - 1;
-    if (under.length) return { type: 'play', card: high(under) };
+    if (under.length) return { type: 'play', card: level === 'strong' && pointsOnTable ? low(under) : high(under) };
     // Can't duck: last to play on a clean trick, take it high; else lowest.
     return { type: 'play', card: last && !pointsOnTable && !following.includes('QS') ? high(following) : low(following) };
   }
@@ -227,18 +246,20 @@ export function heartsBot(view: unknown, seat: SeatId): unknown | null {
 
 // ---- Spades: bid from its cards, help the pair make the contract, avoid bags ----
 
-export function spadesBot(view: unknown, seat: SeatId): unknown | null {
+export function spadesBot(view: unknown, seat: SeatId, random: () => number = Math.random, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as SpadesView;
   if (v.result || !v.cards || v.turn !== seat) return null;
   if (v.phase === 'bid') {
     const high = v.cards.filter((c) => sRank(c) >= sRank('JS'));
     const spadeCount = v.cards.filter((c) => c[1] === 'S').length;
-    // Nil with no court cards and few, low spades; otherwise what the cards are worth.
-    if (!high.length && spadeCount <= 2 && v.cards.every((c) => c[1] !== 'S' || sRank(c) < sRank('8S'))) return { type: 'bid', bid: 0 };
+    // Nil with no court cards and few, low spades; strong asks a little more.
+    const nilLimit = level === 'strong' ? 1 : 2;
+    if (!high.length && spadeCount <= nilLimit && v.cards.every((c) => c[1] !== 'S' || sRank(c) < sRank('8S'))) return { type: 'bid', bid: 0 };
     return { type: 'bid', bid: estimateBid(v.cards) };
   }
   const legal = v.legal;
   if (!legal.length) return null;
+  if (slip(level, random)) return { type: 'play', card: pick(legal, random)! };
   const low = (xs: string[]) => [...xs].sort((a, b) => (a[1] === 'S' ? 20 : 0) + sRank(a) - ((b[1] === 'S' ? 20 : 0) + sRank(b)))[0];
   const high = (xs: string[]) => [...xs].sort((a, b) => sRank(b) - sRank(a))[0];
   const partner = v.partner!;
@@ -286,18 +307,21 @@ export function thirtyOneBot(view: unknown, seat: SeatId, random: () => number):
 
 // ---- Gin Rummy: take the discard when it lowers the deadwood, knock as soon as it can ----
 
-export function ginBot(view: unknown, seat: SeatId): unknown | null {
+export function ginBot(view: unknown, seat: SeatId, random: () => number = Math.random, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as GinView;
   if (v.result || !v.cards || v.turn !== seat) return null;
   if (v.phase === 'draw') {
+    if (slip(level, random, 0.2)) return { type: 'draw', from: v.discardTop && random() < 0.5 ? 'discard' : 'deck' };
     if (v.discardTop) {
       const withIt = [...v.cards, v.discardTop];
       const after = ginBest(withIt.filter((c) => c !== ginWorst(withIt, v.discardTop))).points;
-      if (after < v.deadwoodPoints) return { type: 'draw', from: 'discard' };
+      // Strong only breaks up a hand for a worthwhile improvement.
+      if (after <= v.deadwoodPoints - (level === 'strong' ? 2 : 1)) return { type: 'draw', from: 'discard' };
     }
     return { type: 'draw', from: 'deck' };
   }
-  const card = ginWorst(v.cards, v.took);
+  const canDiscard = v.cards.filter((c) => c !== v.took);
+  const card = slip(level, random) && canDiscard.length ? pick(canDiscard, random)! : ginWorst(v.cards, v.took);
   return { type: 'discard', card, knock: v.knockWith.includes(card) };
 }
 
@@ -338,15 +362,19 @@ export function crapsBot(view: unknown, seat: SeatId): unknown | null {
 
 // ---- Realm Battle: focus on the team's target, with a creature that beats it ----
 
-export function realmBattleBot(view: unknown, seat: SeatId, random: () => number = Math.random): unknown | null {
+export function realmBattleBot(view: unknown, seat: SeatId, random: () => number = Math.random, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as BattleView;
   if (v.result || !v.you) return null;
-  if (v.phase === 'draft' && v.draft) return draftAction(v.draft, seat);
+  if (v.phase === 'draft' && v.draft) return draftAction(v.draft, seat, random, level);
   if (v.locked[seat] || v.out.includes(seat)) return null;
   const mine = (v.hands[seat] ?? []).map((f, i) => ({ f, i })).filter((x) => x.f && x.f.hp > 0);
   if (!mine.length) return null;
   const foes = v.order.filter((p) => v.team[p] !== v.team[seat] && !v.out.includes(p));
   if (!foes.length) return null;
+  if (slip(level, random)) {
+    const c = pick(mine, random)!;
+    return { type: 'choose', creature: c.i, style: pick(STYLES, random)!, target: pick(foes, random)! };
+  }
   // Gang up: the enemy a team mate has already picked, else the one with the least left.
   const left = (p: string) => (v.hands[p] ?? []).reduce((n, f) => n + (f ? (f.hp > 0 ? f.hp : 0) : 25), 0);
   const mates = Object.entries(v.teamChoices).filter(([p]) => p !== seat).map(([, c]) => c.target).filter((t) => foes.includes(t));
@@ -354,10 +382,10 @@ export function realmBattleBot(view: unknown, seat: SeatId, random: () => number
   const ranked = [...foes].sort((a, b) => left(a) - left(b));
   const ffa = v.mode === 'ffa';
   const weak = ffa ? ranked : ranked.filter((p) => left(p) <= left(ranked[0]) + 15);
-  const target = mates[0] ?? weak[Math.floor(random() * weak.length)];
+  const target = mates[0] ?? (level === 'strong' ? (ffa ? ranked[0] : weak[0]) : weak[Math.floor(random() * weak.length)]);
   // A creature whose element beats one the target has shown, else the healthiest.
   const shown = (v.hands[target] ?? []).filter((f) => f && f.hp > 0).map((f) => CREATURES[f!.kind].element);
   const beats = mine.filter((x) => shown.includes(RD_BEATS[CREATURES[x.f!.kind].element]));
-  const pick = (beats.length ? beats : mine).sort((a, b) => b.f!.hp - a.f!.hp)[0];
-  return { type: 'choose', creature: pick.i, style: bestStyle(CREATURES[pick.f!.kind]), target };
+  const chosen = (beats.length ? beats : mine).sort((a, b) => b.f!.hp - a.f!.hp)[0];
+  return { type: 'choose', creature: chosen.i, style: bestStyle(CREATURES[chosen.f!.kind]), target };
 }
