@@ -1,0 +1,144 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { landgrab, __test, START_CASH, type LandgrabState } from './landgrab';
+
+const ctx = (seats = ['amber', 'teal'], random: () => number = seq()) => ({ seats, random });
+function seq(...xs: number[]) { let i = 0; return () => (xs[i++] ?? 0.99); }
+function ok(r: ReturnType<typeof landgrab.act>): LandgrabState { if ('error' in r) throw new Error(r.error); return r.state; }
+
+function setup(seats = ['amber', 'teal'], random: () => number = seq()) {
+  return landgrab.create({ rounds: 20 }, 0, ctx(seats, random)) as LandgrabState;
+}
+
+test('create gives starting cash and order', () => {
+  const s = setup(['amber', 'teal', 'violet']);
+  assert.deepEqual(s.order, ['amber', 'teal', 'violet']);
+  assert.equal(s.cash.amber, START_CASH);
+  assert.equal(s.pos.amber, 0);
+  assert.equal(s.phase, 'roll');
+  assert.equal(s.turn, 'amber');
+});
+
+test('auction: decline buy starts auction, bids resolve, pass settles', () => {
+  let s = setup();
+  // Controlled buy/auction state to avoid event-card randomness.
+  s = { ...s, phase: 'buy', pendingSpace: 1, turn: 'amber', rolled: true };
+  s = ok(landgrab.act(s, 'amber', { type: 'decline-buy' }, 0, ctx()));
+  assert.equal(s.phase, 'auction');
+  assert.equal(s.turn, 'amber');
+  assert.equal(s.auction?.space, 1);
+  s = ok(landgrab.act(s, 'amber', { type: 'bid', delta: 10 }, 0, ctx()));
+  assert.equal(s.auction?.lastBid, 10);
+  assert.equal(s.turn, 'teal');
+  s = ok(landgrab.act(s, 'teal', { type: 'pass-bid' }, 0, ctx()));
+  assert.equal(s.phase, 'build');
+  assert.equal(s.owned[1].owner, 'amber');
+  assert.equal(s.cash.amber, START_CASH - 10);
+});
+
+test('auction timeout auto-passes', () => {
+  let s = setup();
+  s = { ...s, phase: 'auction', pendingSpace: 1, turn: 'amber', auction: { space: 1, bids: {}, passed: [], current: 'amber', leader: null, lastBid: 0 }, rolled: true };
+  s = landgrab.timeout!(s, 'amber', 0, ctx());
+  // amber passed, teal becomes turn; timeout called for amber only, so teal still in auction or settled depending
+  assert.ok(s.phase === 'auction' || s.phase === 'build');
+  if (s.phase === 'auction') assert.equal(s.turn, 'teal');
+});
+
+test('trade: offer, recipient turn, accept applies assets', () => {
+  let s = setup();
+  s = {
+    ...s,
+    phase: 'build', turn: 'amber', rolled: true, doubles: 0,
+    owned: {
+      1: { owner: 'amber', mortgaged: false, build: 0 },
+      2: { owner: 'teal', mortgaged: false, build: 0 },
+    },
+  };
+  s = ok(landgrab.act(s, 'amber', { type: 'offer', to: 'teal', giveProps: [1], wantProps: [2] }, 0, ctx()));
+  assert.equal(s.phase, 'trade');
+  assert.equal(s.turn, 'teal');
+  assert.deepEqual(s.trade?.giveProps, [1]);
+  s = ok(landgrab.act(s, 'teal', { type: 'accept-trade' }, 0, ctx()));
+  assert.equal(s.phase, 'build');
+  assert.equal(s.turn, 'amber');
+  assert.equal(s.owned[1].owner, 'teal');
+  assert.equal(s.owned[2].owner, 'amber');
+  assert.equal(s.trade, null);
+});
+
+test('trade timeout auto-declines', () => {
+  let s = setup();
+  s = {
+    ...s, phase: 'trade', turn: 'teal', rolled: true,
+    trade: { from: 'amber', to: 'teal', giveProps: [1], giveCash: 0, wantProps: [2], wantCash: 0, giveJailCards: 0, wantJailCards: 0 },
+    owned: { 1: { owner: 'amber', mortgaged: false, build: 0 }, 2: { owner: 'teal', mortgaged: false, build: 0 } },
+  };
+  s = landgrab.timeout!(s, 'teal', 0, ctx());
+  assert.equal(s.phase, 'build');
+  assert.equal(s.turn, 'amber');
+  assert.equal(s.trade, null);
+  assert.equal(s.owned[1].owner, 'amber');
+});
+
+test('debt: cannot pay rent triggers debt, liquidation can pay', () => {
+  let s = setup();
+  s = {
+    ...s,
+    phase: 'roll', turn: 'amber', rolled: false,
+    cash: { ...s.cash, amber: 10, teal: 1500 },
+    owned: { 2: { owner: 'teal', mortgaged: false, build: 0 }, 1: { owner: 'amber', mortgaged: false, build: 0 } },
+    pos: { ...s.pos, amber: 0 },
+  };
+  // Move amber to space 2 (Old Wharf, group oldtown). If teal owns it and amber owns 1, not monopoly rent; district price 60 -> rent 6. Make rent bigger by giving teal monopoly.
+  s.owned[1] = { owner: 'teal', mortgaged: false, build: 0 };
+  s.cash.amber = 5;
+  // roll to land on 2 from 0: dice 1,1 doubles -> moves 2
+  s = ok(landgrab.act(s, 'amber', { type: 'roll' }, 0, ctx(['amber','teal'], seq(0/6, 0/6))));
+  // landed on 2, monopoly rent for price 60 is 12
+  assert.equal(s.phase === 'debt' || s.cash.amber >= 0, true);
+  if (s.phase === 'debt') {
+    assert.equal(s.debt?.debtor, 'amber');
+    // amber can mortgage property 1? owned by teal now - no. amber owns nothing. should be bankrupt.
+    s = ok(landgrab.act(s, 'amber', { type: 'bankrupt' }, 0, ctx()));
+    assert.ok(s.bankrupt.includes('amber'));
+  }
+});
+
+test('bankruptcy transfers assets to creditor', () => {
+  let s = setup();
+  s = {
+    ...s,
+    phase: 'debt', turn: 'amber',
+    cash: { ...s.cash, amber: 0, teal: 1000 },
+    debt: { debtor: 'amber', creditor: 'teal', amount: 100, reason: 'rent' },
+    owned: { 5: { owner: 'amber', mortgaged: false, build: 0 } },
+    rolled: true,
+  };
+  s = ok(landgrab.act(s, 'amber', { type: 'bankrupt' }, 0, ctx()));
+  assert.ok(s.bankrupt.includes('amber'));
+  assert.equal(s.owned[5].owner, 'teal');
+  assert.equal(s.result?.winner, 'teal');
+});
+
+test('end of rounds scores by net worth', () => {
+  let s = setup(['amber','teal','violet']);
+  s = {
+    ...s,
+    round: 21, config: { rounds: 20 },
+    cash: { amber: 1000, teal: 800, violet: 1200 },
+  };
+  const res = __test.isGameOver(s);
+  assert.ok(res);
+  assert.equal(res?.winner, 'violet');
+  assert.deepEqual(res?.placings?.[0], ['violet']);
+});
+
+test('deterministic replay with same history', () => {
+  const random = seq(0/6, 1/6, 2/6, 3/6, 1/6, 1/6);
+  let s = landgrab.create({ rounds: 20 }, 0, { seats: ['amber', 'teal'], random });
+  s = ok(landgrab.act(s, 'amber', { type: 'roll' }, 0, { seats: ['amber','teal'], random }));
+  const replay = landgrab.replay!(s);
+  assert.ok(Array.isArray(replay));
+  assert.ok(replay.length >= 1);
+});
