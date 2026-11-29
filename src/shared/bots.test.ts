@@ -23,6 +23,24 @@ for (const id of Object.keys(BOTS)) {
         let s = game.create(game.defaultConfig, 0, ctx);
         let moves = 0;
         for (; moves < (MOVE_CAP[id] ?? 20000) && !game.result(s); moves++) {
+          // Real-time games (#105) have no turns: the bot sets a held
+          // direction, then the clock advances one tick.
+          if (game.noTurns) {
+            for (const seat of ctx.seats) {
+              for (let held = 0; held < 2; held++) {
+                const action = BOTS[id](game.view(s, 0, seat), seat, random);
+                if (action === null) break;
+                const r = game.act(s, seat, action, 0, ctx);
+                assert.ok(!('error' in r), `${id}: ${seat}'s ${JSON.stringify(action)} was refused: ${'error' in r ? r.error : ''}`);
+                if ((r as { state: typeof s }).state === s) break;
+                s = (r as { state: typeof s }).state;
+              }
+            }
+            const due = game.nextDeadline(s);
+            assert.notEqual(due, null, `${id}: the clock never ticks`);
+            s = game.tick(s, due!) ?? s;
+            continue;
+          }
           const waiting = (game.waitingFor ?? game.turn)!.call(game, s);
           // Games on a clock (Bingo's calls) move on by themselves.
           const due = game.nextDeadline(s);

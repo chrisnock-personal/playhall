@@ -18,6 +18,7 @@ import { ship2shoreTalk } from './games/ship2shore.talk';
 import { fillBlankBot } from './games/filltheblank.bot';
 import { clueWordsBot } from './games/cluewords.bot';
 import { whatAmIBot } from './games/whatami.bot';
+import { pongBot } from './games/pong.bot';
 
 /** A bot: its seat's view and its seat in, the action it takes out. */
 /** Word checks for bots of word games (on the server's word list). */
@@ -32,7 +33,11 @@ export const LEVELLED = [
   'poker', 'hearts', 'spades', 'ginrummy', 'bridge',
   'realmduel', 'realmbattle', 'seabattle', 'chinesecheckers',
   'bountyboard',
+  'pong',
 ];
+/** Games with held controls rather than turns (#105): the room asks their bot
+ *  after every tick, not just when someone is due to move. */
+export const REALTIME_BOT_GAMES = ['pong'];
 export type Bot = (view: unknown, seat: string, random: () => number, words?: BotWords, level?: BotLevel) => unknown | null;
 
 /** The games that have bots, by game id. */
@@ -66,6 +71,7 @@ export const BOTS: Record<string, Bot> = {
   cluewords: clueWordsBot,
   whatami: whatAmIBot,
   bountyboard: bountyBoardBot,
+  pong: pongBot,
 };
 
 /** Answering at the table: games where players ask each other things

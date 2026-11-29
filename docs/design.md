@@ -76,7 +76,9 @@ returns the new state or an error, `tick`/`nextDeadline` for clocks,
 from its seat's own `view` (and its seat) to an action, so it knows only what
 a person there would. The room asks it whenever the game is waiting on a bot
 seat (`waitingFor`, or `turn`), after a short pause, and falls back to the
-game's `timeout` move if its answer is refused. Games with a bot never count.
+game's `timeout` move if its answer is refused. Real-time games (#105) have no
+turns: the room asks their bot after every tick and applies only actions that
+change a held direction. Games with a bot never count.
 A model-backed player (#32) will use the same interface.
 
 ### Sharing a local game (phase 4)

@@ -6,7 +6,7 @@
 // seat. A person in a seat is a player; everyone else present is watching.
 
 import { GAMES } from '../../shared/games';
-import { BOTS, BOT_ID_PREFIX, BOT_TALK, LEVELLED, botName, isBotId } from '../../shared/bots';
+import { BOTS, BOT_ID_PREFIX, BOT_TALK, LEVELLED, REALTIME_BOT_GAMES, botName, isBotId } from '../../shared/bots';
 import { AI_GAMES, aiPrompt, aiReplyPrompt, readAnswer, readSay } from '../../shared/ai';
 import { placingsOf } from '../../shared/scoring';
 import { seatsIn, type ActResult, type GameContext, type GameModule, type GameResult, type SeatDef, type SeatId, type TeamChat, type TeamVoice, type TextChannel } from '../../shared/game';
@@ -692,6 +692,7 @@ export class Room {
       this.finish(result);
       return true;
     }
+    this.driveRealtimeBots();
     this.record();
     this.resetMoveDeadline();
     this.armTimer();
@@ -950,6 +951,30 @@ export class Room {
       this.cancelBot = null;
       this.botMove();
     });
+  }
+
+  /** Real-time games (#105) have no turns: ask each bot after every state
+   *  change what direction it wants, and apply only actions that actually
+   *  change the held direction. Applying the state directly (rather than via
+   *  accept()) keeps this from re-entering afterChange(). */
+  private driveRealtimeBots(): void {
+    if (this.status !== 'playing' || !REALTIME_BOT_GAMES.includes(this.rec.gameId)) return;
+    if (this.game.result(this.rec.game.state)) return;
+    let state = this.rec.game.state;
+    for (const [seat, holder] of Object.entries(this.rec.game.players ?? {})) {
+      if (!holder.bot) continue;
+      // At most two actions: stop a held direction, then start the other one.
+      for (let i = 0; i < 2; i++) {
+        const now = this.hooks.now();
+        const view = this.game.view(state, now, seat);
+        const action = BOTS[this.rec.gameId](view, seat, () => this.hooks.random(), undefined, holder.level ?? 'fair');
+        if (action === null) break;
+        const r = this.game.act(state, seat, action, now, this.context());
+        if ('error' in r || r.state === state) break;
+        state = r.state;
+        this.rec.game.state = state;
+      }
+    }
   }
 
   /** Who the game is waiting on (for bots). */

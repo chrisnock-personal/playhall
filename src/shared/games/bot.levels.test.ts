@@ -2,7 +2,7 @@
 // legal moves all game, gentle may wander, and strong removes random tie-breaks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOTS, BOT_LEVELS, LEVELLED } from '../bots';
+import { BOTS, BOT_LEVELS, LEVELLED, REALTIME_BOT_GAMES } from '../bots';
 import { GAMES } from '../games';
 import { chineseCheckersBot } from './board.bots';
 import { seaBot } from './card.bots';
@@ -19,7 +19,9 @@ test('every levelled game covers the three difficulty levels', () => {
   }
 });
 
-for (const id of LEVELLED) for (const level of BOT_LEVELS) {
+// Turn-based games only: a real-time game (Pong) has held controls and its own
+// whole-game bot tests in pong.bot.test.ts.
+for (const id of LEVELLED.filter((g) => !REALTIME_BOT_GAMES.includes(g))) for (const level of BOT_LEVELS) {
   test(`${id}: a ${level} bot plays a whole game with every move legal`, () => {
     const game = GAMES[id];
     const random = seeded(13 + id.length * 7 + BOT_LEVELS.indexOf(level) * 31);

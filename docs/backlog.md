@@ -107,7 +107,8 @@ The fifth game type in [design.md](design.md#game-types): games the server
 runs on a tick rather than turn by turn, with inputs from the players'
 browsers and the state streamed back. **Pong is in** (`src/shared/games/pong.ts`):
 two paddles, held up/down input, a server-owned ball, first to 3–15 points,
-and the usual live or delayed watcher views.
+and the usual live or delayed watcher views. Either seat can be a computer
+player with gentle, fair or strong aim (#105).
 
 Still open for real-time games:
 - The room saves and broadcasts every tick, so Pong runs at 10 Hz. A faster
