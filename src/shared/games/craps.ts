@@ -4,8 +4,9 @@
 //   Pass line (before the come-out roll): 7 or 11 wins, 2, 3 or 12 loses;
 //     any other total sets the point, and then the point again wins, a 7 loses.
 //   Don't pass: the opposite (2 or 3 wins, 12 is a push; after the point, a 7 wins).
-//   Odds: behind a pass bet once the point is set, up to twice the pass bet,
-//     paid at true odds (4 or 10 2:1, 5 or 9 3:2, 6 or 8 6:5).
+//   Odds: behind a pass, come, don't-pass or don't-come bet once its number is
+//     set, up to twice that bet, paid at true odds (4 or 10 2:1, 5 or 9 3:2,
+//     6 or 8 6:5; the don't side lays the odds, so the ratios are reversed).
 //   Field (one roll): 2, 3, 4, 9, 10, 11 or 12 wins; 2 and 12 pay double.
 // The shooter keeps the dice until they seven out.
 
@@ -17,18 +18,48 @@ export const START_CHIPS = 1000;
 export const MIN_BET = 5;
 export const ROLL_OPTIONS = [20, 30, 40];
 export const POINTS = [4, 5, 6, 8, 9, 10] as const;
+/** Odds are keyed to the flat bet they back: come odds on their number, and lay odds on the don't side. */
+export const ODDS_BETS = [
+  'odds', ...POINTS.map((n) => `odds${n}` as const),
+  'dontodds', ...POINTS.map((n) => `dontodds${n}` as const),
+] as const;
 /** Bets players place. Come bets travel to their own number ('cp6', 'dcp6'), which isn't placed directly. */
-export const BETS = ['pass', 'dontpass', 'odds', 'field', 'come', 'dontcome', ...POINTS.map((n) => `place${n}` as const)] as const;
+export const BETS = [
+  'pass', 'dontpass', 'odds', 'field', 'come', 'dontcome', ...POINTS.map((n) => `place${n}` as const),
+  ...ODDS_BETS.slice(1),
+] as const;
 export type Bet = (typeof BETS)[number];
 export const BET_NAMES: Record<Bet, string> = {
   pass: 'Pass line', dontpass: 'Don’t pass', odds: 'Odds', field: 'Field', come: 'Come', dontcome: 'Don’t come',
   place4: 'Place 4', place5: 'Place 5', place6: 'Place 6', place8: 'Place 8', place9: 'Place 9', place10: 'Place 10',
+  odds4: 'Odds on 4', odds5: 'Odds on 5', odds6: 'Odds on 6', odds8: 'Odds on 8', odds9: 'Odds on 9', odds10: 'Odds on 10',
+  dontodds: 'Don’t-pass odds',
+  dontodds4: 'Don’t-come odds on 4', dontodds5: 'Don’t-come odds on 5', dontodds6: 'Don’t-come odds on 6',
+  dontodds8: 'Don’t-come odds on 8', dontodds9: 'Don’t-come odds on 9', dontodds10: 'Don’t-come odds on 10',
 };
 /** Place bets pay (winnings per chip): 9 to 5 on 4 and 10, 7 to 5 on 5 and 9, 7 to 6 on 6 and 8. */
 export const PLACE_PAYS: Record<number, [number, number]> = { 4: [9, 5], 10: [9, 5], 5: [7, 5], 9: [7, 5], 6: [7, 6], 8: [7, 6] };
 
 /** True odds on a point: what each chip wins. */
 export const ODDS: Record<number, [number, number]> = { 4: [2, 1], 10: [2, 1], 5: [3, 2], 9: [3, 2], 6: [6, 5], 8: [6, 5] };
+
+/** The flat bet an odds bet backs. Come/don't-come odds follow the bet to its number. */
+function oddsTarget(bet: Bet): { flat: string; n?: number; lay: boolean; label: string } | null {
+  if (bet === 'odds') return { flat: 'pass', lay: false, label: 'pass' };
+  if (bet === 'dontodds') return { flat: 'dontpass', lay: true, label: 'don’t pass' };
+  for (const n of POINTS) {
+    if (bet === `odds${n}`) return { flat: `cp${n}`, n, lay: false, label: `come bet on ${n}` };
+    if (bet === `dontodds${n}`) return { flat: `dcp${n}`, n, lay: true, label: `don’t come bet on ${n}` };
+  }
+  return null;
+}
+
+/** Chips returned by a winning odds bet: the stake plus winnings at true odds. */
+function oddsWin(stake: number, n: number, lay: boolean): number {
+  if (!stake) return 0;
+  const [num, den] = ODDS[n];
+  return stake + Math.floor((stake * (lay ? den : num)) / (lay ? num : den));
+}
 
 export interface CrapsConfig { rolls: number }
 /** Chips on each bet, by name: the placeable bets, plus come bets on their numbers ('cp6', 'dcp6'). */
@@ -65,22 +96,30 @@ export function settle(bets: Stakes, point: number | null, t: number): { back: n
     else if ([3, 4, 9, 10, 11].includes(t)) back += bets.field * 2;
   }
   if (point === null) {
-    if (t === 7 || t === 11) { back += bets.pass * 2; left.pass = 0; back += 0; left.dontpass = 0; }
-    else if (t === 2 || t === 3) { left.pass = 0; back += bets.dontpass * 2; left.dontpass = 0; }
-    else if (t === 12) { left.pass = 0; back += bets.dontpass; left.dontpass = 0; }
+    if (t === 7 || t === 11) { back += bets.pass * 2; left.pass = 0; left.odds = 0; left.dontpass = 0; left.dontodds = 0; }
+    else if (t === 2 || t === 3) { left.pass = 0; left.odds = 0; back += bets.dontpass * 2; left.dontpass = 0; left.dontodds = 0; }
+    else if (t === 12) { left.pass = 0; left.odds = 0; back += bets.dontpass; left.dontpass = 0; left.dontodds = 0; }
   } else if (t === point) {
-    const [num, den] = ODDS[point];
-    back += bets.pass * 2 + bets.odds + Math.floor((bets.odds * num) / den);
-    left.pass = 0; left.odds = 0; left.dontpass = 0;
+    // The point is made: pass and its odds win; don't pass and its lay odds lose.
+    back += bets.pass * 2 + oddsWin(bets.odds, point, false);
+    left.pass = 0; left.odds = 0; left.dontpass = 0; left.dontodds = 0;
   } else if (t === 7) {
-    back += bets.dontpass * 2;
-    left.pass = 0; left.odds = 0; left.dontpass = 0;
+    // Seven out: don't pass wins at even money and its lay odds win at true odds.
+    back += bets.dontpass * 2 + oddsWin(bets.dontodds ?? 0, point, true);
+    left.pass = 0; left.odds = 0; left.dontpass = 0; left.dontodds = 0;
   }
-  // Come bets already on a number: win if it comes again, lose on a 7 (don't come the other way).
+  // Come bets already on a number: win if it comes again, lose on a 7. Don't come the other way:
+  // the don't side wins on the 7 and loses when its number comes up again. Odds follow the bet.
   for (const n of POINTS) {
     const c = bets[`cp${n}`] ?? 0, d = bets[`dcp${n}`] ?? 0;
-    if (t === n) { back += c * 2; left[`cp${n}`] = 0; left[`dcp${n}`] = 0; }
-    else if (t === 7) { back += d * 2; left[`cp${n}`] = 0; left[`dcp${n}`] = 0; }
+    const take = bets[`odds${n}`] ?? 0, lay = bets[`dontodds${n}`] ?? 0;
+    if (t === n) {
+      back += c * 2 + oddsWin(take, n, false);
+      left[`cp${n}`] = 0; left[`odds${n}`] = 0; left[`dcp${n}`] = 0; left[`dontodds${n}`] = 0;
+    } else if (t === 7) {
+      back += d * 2 + oddsWin(lay, n, true);
+      left[`cp${n}`] = 0; left[`odds${n}`] = 0; left[`dcp${n}`] = 0; left[`dontodds${n}`] = 0;
+    }
   }
   // New come bets: like the come-out roll for the pass line; any other number becomes the bet's own.
   const come = bets.come ?? 0, dont = bets.dontcome ?? 0;
@@ -162,10 +201,11 @@ export function cantBet(s: Pick<CrapsState, 'point' | 'bets' | 'chips'>, seat: S
   const b = s.bets[seat];
   if ((bet === 'pass' || bet === 'dontpass') && s.point !== null) return 'Pass and don’t pass go down before the come-out roll';
   if ((bet === 'come' || bet === 'dontcome') && s.point === null) return 'Come bets go down once there’s a point';
-  if (bet === 'odds') {
+  const odds = oddsTarget(bet);
+  if (odds) {
     if (s.point === null) return 'Odds go down once there’s a point';
-    if (!b.pass) return 'Odds go behind a pass line bet';
-    if (b.odds + amount > b.pass * 2) return 'Odds can be up to twice your pass bet';
+    if (!b[odds.flat]) return bet === 'odds' ? 'Odds go behind a pass line bet' : `Odds go behind a ${odds.label} bet`;
+    if ((b[bet] ?? 0) + amount > b[odds.flat] * 2) return `Odds can be up to twice your ${odds.label} bet`;
   }
   return null;
 }
@@ -185,7 +225,7 @@ export const craps = withHistory<CrapsState, CrapsConfig>({
       { title: 'The bets', points: [
         'Pass line (before the come-out): wins 1 to 1 as above.',
         'Don’t pass (before the come-out): the opposite. 2 or 3 wins, 12 is a push, 7 or 11 loses; after the point, a 7 wins and the point loses.',
-        'Odds: once there’s a point, back your pass bet with up to twice as much again. Paid at true odds: 2 to 1 on 4 or 10, 3 to 2 on 5 or 9, 6 to 5 on 6 or 8.',
+        'Odds: once there’s a number, back your pass, come, don’t-pass or don’t-come bet with up to twice as much again. Pass and come odds win with their number; don’t-pass odds win on a seven out and don’t-come odds win when a seven comes before their number. Both pay at true odds: 2 to 1 on 4 or 10, 3 to 2 on 5 or 9, 6 to 5 on 6 or 8 (the don’t side lays those odds: 1 to 2, 2 to 3 and 5 to 6).',
         'Field (any roll, one roll only): 3, 4, 9, 10 or 11 pay 1 to 1, 2 and 12 pay 2 to 1; 5, 6, 7 and 8 lose.',
         'Come and don’t come (once there’s a point): like pass and don’t pass, starting with the next roll. A come bet that lands on 4, 5, 6, 8, 9 or 10 moves to that number and wins if it comes again before a 7.',
         'Place bets on 4, 5, 6, 8, 9 or 10: win when that number is rolled (9 to 5 on 4 and 10, 7 to 5 on 5 and 9, 7 to 6 on 6 and 8) and stay up; a 7 takes them. They’re off on the come-out roll.',
@@ -234,7 +274,7 @@ export const craps = withHistory<CrapsState, CrapsConfig>({
       if (why) return { error: why };
       return { state: {
         ...s, chips: { ...s.chips, [seat]: s.chips[seat] - amount },
-        bets: { ...s.bets, [seat]: { ...s.bets[seat], [bet]: s.bets[seat][bet] + amount } },
+        bets: { ...s.bets, [seat]: { ...s.bets[seat], [bet]: (s.bets[seat][bet] ?? 0) + amount } },
         fresh: { ...s.fresh, [seat]: { ...s.fresh[seat], [bet]: (s.fresh[seat][bet] ?? 0) + amount } },
       } };
     }

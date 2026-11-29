@@ -75,3 +75,83 @@ test('come bets travel to their number; place bets pay and stay up, and are off 
   assert.equal(settle({ ...z, place6: 12 }, null, 7).bets.place6, 12, 'off on the come-out: a 7 doesn’t take it');
   assert.equal(settle({ ...z, place6: 12 }, 5, 7).bets.place6, 0);
 });
+
+test('come odds pay at true odds on their number and lose on a 7', () => {
+  const on6 = { ...z, cp6: 10, odds6: 20 };
+  assert.deepEqual(clean(settle(on6, 8, 6)), { back: 20 + 20 + 24, bets: on(z) }, '6 to 5 on 6');
+  assert.deepEqual(clean(settle(on6, 8, 7)), { back: 0, bets: on(z) }, 'a 7 takes the come bet and its odds');
+  const pending = settle(on6, 8, 9);
+  assert.equal(pending.back, 0, 'another number leaves both bets up');
+  assert.equal(pending.bets.cp6, 10);
+  assert.equal(pending.bets.odds6, 20);
+  assert.equal(settle({ ...z, cp4: 10, odds4: 20 }, 8, 4).back, 20 + 20 + 40, '2 to 1 on 4');
+  assert.equal(settle({ ...z, cp5: 10, odds5: 20 }, 8, 5).back, 20 + 20 + 30, '3 to 2 on 5');
+});
+
+test('don’t-pass odds lay the odds: they win on a seven out, lose when the point is made', () => {
+  const on4 = { ...z, dontpass: 10, dontodds: 20 };
+  assert.deepEqual(clean(settle(on4, 4, 7)), { back: 20 + 20 + 10, bets: on(z) }, 'lay 2 to win 1 on 4');
+  assert.equal(settle({ ...z, dontpass: 10, dontodds: 30 }, 6, 7).back, 20 + 30 + 25, 'lay 6 to win 5 on 6');
+  assert.equal(settle({ ...z, dontpass: 10, dontodds: 30 }, 5, 7).back, 20 + 30 + 20, 'lay 3 to win 2 on 5');
+  assert.deepEqual(clean(settle(on4, 4, 4)), { back: 0, bets: on(z) }, 'the point wins, don’t pass and its odds lose');
+  const pending = settle(on4, 4, 9);
+  assert.equal(pending.back, 0, 'another number leaves the odds up');
+  assert.equal(pending.bets.dontodds, 20);
+});
+
+test('don’t-come odds lay the odds: they win on a 7, lose when their number comes again', () => {
+  const on10 = { ...z, dcp10: 10, dontodds10: 20 };
+  assert.deepEqual(clean(settle(on10, 6, 7)), { back: 20 + 20 + 10, bets: on(z) }, 'lay 2 to win 1 on 10');
+  assert.equal(settle({ ...z, dcp6: 10, dontodds6: 30 }, 8, 7).back, 20 + 30 + 25, 'lay 6 to win 5 on 6');
+  assert.deepEqual(clean(settle(on10, 6, 10)), { back: 0, bets: on(z) }, 'the don’t-come number wins, its odds lose');
+  const pending = settle(on10, 6, 5);
+  assert.equal(pending.back, 0, 'another number leaves the odds up');
+  assert.equal(pending.bets.dontodds10, 20);
+  // On the same 7, don't-pass odds and don't-come odds both win; come odds lose.
+  const mixed = { ...z, pass: 10, odds: 20, dontpass: 10, dontodds: 20, cp6: 10, odds6: 20, dcp4: 10, dontodds4: 20 };
+  assert.deepEqual(clean(settle(mixed, 4, 7)), { back: 20 + 30 + 20 + 30, bets: on(z) });
+});
+
+test('odds are allowed only behind a bet on their number, and never past twice that bet', () => {
+  const s = {
+    point: 8,
+    bets: { amber: { ...z, pass: 10, dontpass: 10, cp6: 10, dcp10: 10 } },
+    chips: { amber: 100 },
+  };
+  // The old pass odds keep working, alongside odds on each new kind of bet.
+  assert.equal(cantBet(s, 'amber', 'odds', 20), null);
+  assert.equal(cantBet(s, 'amber', 'odds6', 20), null);
+  assert.equal(cantBet(s, 'amber', 'dontodds', 20), null);
+  assert.equal(cantBet(s, 'amber', 'dontodds10', 20), null);
+  // No flat bet on that number, too much odds, or no point set: all refused.
+  assert.match(cantBet({ ...s, bets: { amber: { ...z, pass: 10 } } }, 'amber', 'odds6', 10) ?? '', /behind a come/);
+  assert.match(cantBet(s, 'amber', 'odds4', 10) ?? '', /behind a come/);
+  assert.match(cantBet(s, 'amber', 'dontodds4', 10) ?? '', /behind a don’t come/);
+  assert.match(cantBet({ ...s, bets: { amber: { ...z, cp6: 10 } } }, 'amber', 'dontodds', 10) ?? '', /behind a don’t pass/);
+  assert.match(cantBet(s, 'amber', 'odds6', 21) ?? '', /twice/);
+  assert.match(cantBet(s, 'amber', 'dontodds', 21) ?? '', /twice/);
+  assert.match(cantBet(s, 'amber', 'dontodds10', 21) ?? '', /twice/);
+  assert.match(cantBet({ ...s, point: null }, 'amber', 'odds6', 10) ?? '', /once there’s a point/);
+  assert.match(cantBet({ ...s, point: null }, 'amber', 'dontodds', 10) ?? '', /once there’s a point/);
+});
+
+test('odds behind come and don’t bets can be placed and settled through game actions', () => {
+  // random 0.4 gives 3 + 3 = 6: the come bet on 6 wins, the point is made.
+  const ctx = { seats: ['amber'], random: () => 0.4 };
+  const fresh = g.create(g.defaultConfig, 0, ctx);
+  const setup: CrapsState = {
+    ...fresh, point: 6, chips: { ...fresh.chips, amber: 970 },
+    bets: { ...fresh.bets, amber: { ...z, cp6: 10, dcp10: 10, dontpass: 10 } },
+  };
+  let s = ok(g.act(setup, 'amber', { type: 'bet', bet: 'odds6', amount: 20 }, 0, ctx));
+  s = ok(g.act(s, 'amber', { type: 'bet', bet: 'dontodds', amount: 20 }, 0, ctx));
+  s = ok(g.act(s, 'amber', { type: 'bet', bet: 'dontodds10', amount: 20 }, 0, ctx));
+  assert.equal(s.chips.amber, 910);
+  const refused = g.act(setup, 'amber', { type: 'bet', bet: 'odds6', amount: 30 }, 0, ctx);
+  assert.ok('error' in refused, 'an over-limit odds bet is refused by act too');
+  s = ok(g.act(s, 'amber', { type: 'done' }, 0, ctx));
+  assert.equal(s.chips.amber, 974, 'only the come bet and its odds win');
+  assert.equal(s.last?.net.amber, 4, 'the other don’t-come bet and its odds stay up');
+  assert.equal(s.bets.amber.dcp10, 10);
+  assert.equal(s.bets.amber.dontodds10, 20);
+});
