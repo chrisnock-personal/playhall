@@ -9,6 +9,7 @@ import type { SeatId } from './game';
 import { ship2shoreAi } from './games/ship2shore.ai';
 import { pokerAi } from './games/poker.ai';
 import { manorAi } from './games/manormystery.ai';
+import { fillBlankAi } from './games/filltheblank.ai';
 
 export interface AiOption { label: string; action: unknown }
 
@@ -36,6 +37,7 @@ export const AI_GAMES: Record<string, AiGame> = {
   ship2shore: ship2shoreAi,
   poker: pokerAi,
   manormystery: manorAi,
+  filltheblank: fillBlankAi,
 };
 
 /** What the model answers. */

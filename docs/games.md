@@ -206,9 +206,11 @@ It has replays and a rules picture.
 with a blank, everyone else slips in one of five hidden answer cards, and the
 cards are read out anonymously with letters before the judge picks a favourite
 and gives a point. One round per player, most points wins, ties share a place.
-Our own family deck plus host-added question and answer cards; no adult deck,
-bots or AI. Watchers see the read-out but never a hand; no team chat, as it
-could carry answers). It has a rules picture and replays.
+Our own family deck plus host-added question and answer cards; no adult deck.
+A rule bot plays a card from its own hand and judges the anonymous read-out;
+an AI player uses the server's model when one is configured. Watchers see the
+read-out but never a hand; no team chat, as it could carry answers). It has a
+rules picture and replays.
 **Bridge** (#37, contract bridge for four in two pairs, North-South Amber and
 Violet against East-West Teal and Rose; the auction with doubles and
 redoubles and each call explained in words; dummy face up after the opening
