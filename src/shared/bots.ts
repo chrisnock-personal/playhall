@@ -10,6 +10,7 @@ import { ship2shoreBot } from './games/ship2shore.bot';
 import { chineseCheckersBot, checkersBot, fourBot, ludoBot, snakesBot, whoDatBot } from './games/board.bots';
 import { blackjackBot, clashBot, heartsBot, pokerBot, realmBot, seaBot, poopheadBot, spadesBot, thirtyOneBot, ginBot, bingoBot, rouletteBot, crapsBot, realmBattleBot } from './games/card.bots';
 import { chessBot } from './games/chess.bot';
+import { bountyBoardBot } from './games/bountyboard.bot';
 import { letterworksBot } from './games/letterworks.bot';
 import { manorBot } from './games/manormystery.bot';
 import { bridgeBot } from './games/bridge.bot';
@@ -30,6 +31,7 @@ export const LEVELLED = [
   // Strategic card and board games (#106).
   'poker', 'hearts', 'spades', 'ginrummy', 'bridge',
   'realmduel', 'realmbattle', 'seabattle', 'chinesecheckers',
+  'bountyboard',
 ];
 export type Bot = (view: unknown, seat: string, random: () => number, words?: BotWords, level?: BotLevel) => unknown | null;
 
@@ -63,6 +65,7 @@ export const BOTS: Record<string, Bot> = {
   filltheblank: fillBlankBot,
   cluewords: clueWordsBot,
   whatami: whatAmIBot,
+  bountyboard: bountyBoardBot,
 };
 
 /** Answering at the table: games where players ask each other things
