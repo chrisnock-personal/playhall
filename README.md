@@ -7,13 +7,14 @@ else pulls up a chair and watches.** Each room has a host, players (the game
 decides how many seats) and watchers, with a table chat for everyone and a
 gallery chat the players can't read during a game.
 
-Thirty games: chess, Bounty Board (chess with a bounty shop; prototype art), checkers, Four in a Row, Snakes and Ladders, Ludo, Sea
+Thirty-one games: chess, Bounty Board (chess with a bounty shop; prototype art), checkers, Four in a Row, Snakes and Ladders, Ludo, Sea
 Battle, Blackjack, Colour Clash, Texas Hold'em, Hearts, Spades, Thirty-One, Gin Rummy, Bingo, Chinese checkers, Roulette, Craps, Bridge, Poophead (the
 shedding game also known as Palace), Letterworks (a crossword tile game),
 Realm Duel (a creature card duel with a 30-creature draft) and Realm Battle (its team version, drafting from the same pool), Manor Mystery (a country-house murder
 mystery), Ship2Shore (a WW2 hidden-role game for 5-11), Who Dat? (a
 guess-the-face game for two), Clue Words (a 5×5 team word game), What Am I? (a
-3-8 player talking game), Fill the Blank (a 3-8 player saying game) and Pong (the
+3-8 player talking game), Fill the Blank (a 3-8 player saying game), Landgrab (a property-trading
+board game on our own 24-space Port Briar board) and Pong (the
 first real-time game: two paddles, the server running the ball), drawn from
 one shared kit of boards, pieces, cards, chips and dice
 ([docs/games.md](docs/games.md)), plus the **camera table** for any real
@@ -50,7 +51,7 @@ with remote players using controllers, OpenBOR rooms run on the server
 - **Chess.** Moves are checked on the server; clocks with increments,
   draw offers, resigning, promotion, checkmate, stalemate, repetition and the
   50-move rule. The board is lichess's chessground.
-- **Thirty games**, each with its rules in a How to play tab, and replays
+- **Thirty-one games**, each with its rules in a How to play tab, and replays
   of finished games (move by move, hidden cards staying hidden).
 - **Chat.** Table (everyone reads it; watchers write only between games unless
   the host allows it) and Gallery (watchers only; hidden from players while a
