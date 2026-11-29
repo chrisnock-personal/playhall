@@ -1,9 +1,10 @@
 // Bots for the board games (#18): Snakes and Ladders, Ludo, Four in a Row
 // and checkers. Each decides from its own seat's view (see src/shared/bots.ts).
 
-import { bestMove as ccBestMove, type CheckersView as StarView } from './chinesecheckers';
+import { bestMove as ccBestMove, type CheckersView as StarView, type Hole } from './chinesecheckers';
 import type { SeatId } from '../game';
 import type { BotLevel } from '../bots';
+import { pick, slip } from './bot.levels';
 import type { SnakesView } from './snakes';
 import { HOME, SAFE, square, type LudoView } from './ludo';
 import { COLS, ROWS, landing, lineThrough, type FourSeat, type FourView } from './fourinarow';
@@ -186,9 +187,13 @@ export function whoDatBot(view: unknown, seat: SeatId, random: () => number): un
 
 // ---- Chinese checkers: the move that brings a marble furthest forward ----
 
-export function chineseCheckersBot(view: unknown, seat: SeatId, random: () => number): unknown | null {
+export function chineseCheckersBot(view: unknown, seat: SeatId, random: () => number, _words?: unknown, level: BotLevel = 'fair'): unknown | null {
   const v = view as StarView;
   if (v.result || v.order[v.turn] !== seat) return null;
-  const m = ccBestMove(v, seat, random);
+  const options = Object.entries(v.options).flatMap(([from, tos]) => tos.map((to) => ({ from: from as Hole, to })));
+  if (!options.length) return null;
+  // Gentle marbles wander; strong ones play the same forward move every time.
+  if (slip(level, random)) return { type: 'move', ...pick(options, random)! };
+  const m = ccBestMove(v, seat, level === 'strong' ? () => 0.5 : random);
   return m ? { type: 'move', ...m } : null;
 }

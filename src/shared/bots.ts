@@ -23,7 +23,12 @@ export interface BotWords { isWord(word: string): boolean; isPrefix(start: strin
 export type BotLevel = 'gentle' | 'fair' | 'strong';
 export const BOT_LEVELS: BotLevel[] = ['gentle', 'fair', 'strong'];
 /** Games whose bots play differently at each level (the others play one way). */
-export const LEVELLED = ['chess', 'letterworks', 'manormystery', 'fourinarow', 'checkers'];
+export const LEVELLED = [
+  'chess', 'letterworks', 'manormystery', 'fourinarow', 'checkers',
+  // Strategic card and board games (#106).
+  'poker', 'hearts', 'spades', 'ginrummy', 'bridge',
+  'realmduel', 'realmbattle', 'seabattle', 'chinesecheckers',
+];
 export type Bot = (view: unknown, seat: string, random: () => number, words?: BotWords, level?: BotLevel) => unknown | null;
 
 /** The games that have bots, by game id. */

@@ -182,10 +182,17 @@ test('bot levels (#62): the host picks gentle or strong where the game has them;
   assert.equal(rec.seats.teal?.level, 'gentle');
   assert.match(rec.seats.teal?.name ?? '', /\(gentle bot\)$/);
   // A game whose bots play one way: no level.
-  const other = setup('hearts');
+  const other = setup('snakes');
   other.room.handle(host, { t: 'addBot', seat: 'teal', level: 'strong' });
   assert.equal(other.rec.seats.teal?.level, undefined);
   assert.match(other.rec.seats.teal?.name ?? '', /\(bot\)$/);
+  // Every strategic card and board game now offers the levels (#106).
+  for (const id of ['poker', 'hearts', 'spades', 'ginrummy', 'bridge', 'realmduel', 'realmbattle', 'seabattle', 'chinesecheckers']) {
+    const r = setup(id);
+    r.room.handle(host, { t: 'addBot', seat: 'teal', level: 'strong' });
+    assert.equal(r.rec.seats.teal?.level, 'strong', `${id} offers strong`);
+    assert.match(r.rec.seats.teal?.name ?? '', /\(strong bot\)$/);
+  }
 });
 
 test('practice (#57): gentle bots fill the seats the game needs, at least one opponent', () => {
