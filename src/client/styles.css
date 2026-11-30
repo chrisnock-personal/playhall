@@ -147,6 +147,8 @@ input:disabled { opacity: 0.6; }
 .avatar.dim { opacity: 0.45; }
 .free-dot { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; border: 1px dashed #5a6170; color: var(--muted); align-items: center; justify-content: center; }
 .free-dot.big { width: 40px; height: 40px; font-size: 18px; }
+button.free-dot { background: none; cursor: pointer; font: inherit; }
+button.free-dot:hover { border-color: var(--accent, #8ab4f8); color: var(--text, inherit); }
 .badge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: 700 10px var(--body); display: inline-flex; align-items: center; justify-content: center; }
 .badge.inline { position: static; margin-left: 6px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; font: 700 20px var(--head); }

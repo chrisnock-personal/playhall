@@ -39,8 +39,8 @@ function ThirtyOneStage({ snap, send, receivedAt }: StageProps) {
               <div key={p} className={`opponent${v?.turn === p ? ' to-move' : ''}${isOut(p) ? ' out' : ''}`}>
                 <div className="spot-head"><Disc colour={p} size={16} />{seat?.userId && <Avatar name={seat.name ?? '?'} id={seat.userId} size={22} />}<strong>{name(p)}</strong><MoveTimer snap={snap} seatId={p} receivedAt={receivedAt} /></div>
                 {v && (isOut(p) ? <span className="stack">Out</span> : <>
-                  <div className="fan">{Array.from({ length: v.counts[p] }, (_, i) => <span key={i} style={{ marginLeft: i ? -20 : 0 }}><Card code={null} width={34} /></span>)}</div>
-                  <span className="stack"><Lives n={v.lives[p]} />{v.knocker === p ? ' · knocked' : ''}{v.dealer === p ? ' · dealer' : ''}</span>
+                  <div className="fan">{Array.from({ length: Math.min(v.counts[p], 3) }, (_, i) => <span key={i} style={{ marginLeft: i ? -20 : 0 }}><Card code={null} width={34} /></span>)}</div>
+                  <span className="stack"><Lives n={v.lives[p]} />{v.counts[p] > 3 ? ' · swapping a card' : ''}{v.knocker === p ? ' · knocked' : ''}{v.dealer === p ? ' · dealer' : ''}</span>
                 </>)}
               </div>
             );
@@ -73,24 +73,35 @@ function ThirtyOneStage({ snap, send, receivedAt }: StageProps) {
 
         {me && v?.cards && (
           <div className={`my-hand${myTurn ? ' to-move' : ''}`}>
-            <div className="spot-head"><Disc colour={me} size={16} /><strong>Your hand: {scoreWords(handScore(v.cards))}</strong>
+            <div className="spot-head"><Disc colour={me} size={16} /><strong>Your hand: {scoreWords(handScore(discarding ? v.cards.filter((c) => c !== v.drawn) : v.cards))}</strong>
               <span className="stack"><Lives n={v.lives[me]} />{v.dealer === me ? ' · dealer' : ''}</span>
               <MoveTimer snap={snap} seatId={me} receivedAt={receivedAt} /></div>
             <div className="hand-row">
-              {v.cards.map((c) => (
+              {v.cards.filter((c) => c !== v.drawn).map((c) => (
                 <button key={c} className={`hand-card${discarding && c !== v.took ? ' playable' : ''}`} disabled={!discarding || c === v.took}
+                  aria-label={discarding ? `Throw away ${c}` : c}
                   onClick={() => act(send, { type: 'discard', card: c })}>
                   <Card code={c} width={64} highlight={c === v.took} />
                 </button>
               ))}
+              {v.drawn && (
+                <span className="to-new">
+                  <span className="stack">New card</span>
+                  <button className={`hand-card${discarding && v.drawn !== v.took ? ' playable' : ''}`} disabled={!discarding || v.drawn === v.took}
+                    aria-label={`Throw away the new card ${v.drawn}`}
+                    onClick={() => act(send, { type: 'discard', card: v.drawn! })}>
+                    <Card code={v.drawn} width={64} highlight />
+                  </button>
+                </span>
+              )}
             </div>
           </div>
         )}
 
         <GameActions snap={snap} send={send} minPlayers={2}>
-          {v?.canKnock && <button className="btn small primary" onClick={() => act(send, { type: 'knock' })}>Knock</button>}
-          {drawing && <span className="note">Your turn: take from the deck or the discard{v!.canKnock ? ', or knock' : ''}</span>}
-          {discarding && <span className="note">Throw one card away{v!.took ? ' (not the one you just took)' : ''}</span>}
+          {v?.canKnock && <button className="btn small primary" title="Keep your hand: everyone else has one more turn" onClick={() => act(send, { type: 'knock' })}>Knock (sit)</button>}
+          {drawing && <span className="note">Your turn: take a card from the deck or the discard{v!.canKnock ? ', or knock to sit on your hand' : ''}</span>}
+          {discarding && <span className="note">Keep three: tap the card to throw away{v!.took ? ' (not the one you just took)' : ''}</span>}
           {v?.knocker && !myTurn && <span className="note">{name(v.knocker)} knocked: last turns</span>}
         </GameActions>
       </div>
