@@ -40,7 +40,7 @@ export interface ThirtyOneState {
   turn: SeatId;
   /** The card just taken from the discard pile, which can't go straight back. */
   took: Card | null;
-  /** Turns taken this round (no knocking on the very first). */
+  /** Turns taken this round. */
   turns: number;
   knocker: SeatId | null;
   /** Who still has their last turn after a knock. */
@@ -68,6 +68,8 @@ export interface ThirtyOneView {
   turn: SeatId | null;
   took: Card | null;
   canKnock: boolean;
+  /** The card you just took, while you choose which card to throw away. */
+  drawn: Card | null;
   knocker: SeatId | null;
   lastTurns: SeatId[];
   lastRound: ThirtyOneState['lastRound'];
@@ -151,7 +153,8 @@ export const thirtyOne = withHistory<ThirtyOneState, Record<string, never>>({
       ] },
       { title: 'Your turn', points: [
         'Take the top card of the deck or of the discard pile, then throw one card away. You can’t throw back the card you just took from the discard pile.',
-        'Or knock instead of taking a card, if you think you’re ahead (not on the round’s very first turn). Everyone else has one more turn, then everyone shows their hand.',
+        'Or knock (sit) instead of taking a card, if you think you’re ahead: you keep your hand. Everyone else has one more turn, then everyone shows their hand.',
+        'You only ever keep three cards: the card you take replaces one you throw away.',
       ] },
       { title: 'Losing lives', points: [
         'After a knock, the lowest hand loses a life. If players tie for lowest, they all do.',
@@ -193,7 +196,6 @@ export const thirtyOne = withHistory<ThirtyOneState, Record<string, never>>({
     if (s.phase === 'draw') {
       if (a?.type === 'knock') {
         if (s.knocker) return { error: 'Someone has knocked already' };
-        if (s.turns === 0) return { error: 'You can’t knock on the round’s first turn' };
         const live = alive(s);
         const i = live.indexOf(seat);
         const lastTurns = [...live.slice(i + 1), ...live.slice(0, i)];
@@ -247,7 +249,8 @@ export const thirtyOne = withHistory<ThirtyOneState, Record<string, never>>({
       counts: Object.fromEntries(s.order.map((p) => [p, s.hands[p]?.length ?? 0])),
       deckCount: s.deck.length, discardTop: s.discard[s.discard.length - 1] ?? null,
       turn: s.result ? null : s.turn, took: seated && s.turn === viewer ? s.took : null,
-      canKnock: seated && s.turn === viewer && s.phase === 'draw' && !s.knocker && s.turns > 0,
+      canKnock: seated && s.turn === viewer && s.phase === 'draw' && !s.knocker,
+      drawn: seated && s.turn === viewer && s.phase === 'discard' ? s.hands[viewer!][s.hands[viewer!].length - 1] ?? null : null,
       knocker: s.knocker, lastTurns: s.lastTurns, lastRound: s.lastRound, log: s.log, result: s.result,
     };
   },
