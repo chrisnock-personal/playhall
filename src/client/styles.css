@@ -807,4 +807,6 @@ button.pile:not(:disabled) { cursor: pointer; } button.pile:not(:disabled):hover
 .game-option mark { background: transparent; color: var(--accent-hover); padding: 0; }
 .game-selected-card { display: grid; gap: 4px; margin-top: 8px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
 .game-selected-card strong { font-family: var(--head); }
+/* .btn is nowrap; let the long practice label wrap so the card fits a 390px phone (#130 overflow) */
+.game-selected-card .learn-btn { white-space: normal; height: auto; min-height: 36px; padding: 8px 12px; text-align: center; justify-self: start; }
 @media (max-width: 560px) { .game-listbox { max-height: 240px; } }
