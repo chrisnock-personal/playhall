@@ -3,12 +3,14 @@ import { GAME_CLIENTS } from './games';
 import { HowToPlay } from './HowToPlay';
 import type { GameInfo } from './useGames';
 import {
-  filterGames, groupGames, highlightSegments, isGameLocked, PLAYER_FILTERS, type PlayerFilter,
+  allGamesChoice, ALL_GAMES_CATEGORY, ALL_GAMES_ID, groupGames, highlightSegments, isGameLocked,
+  PLAYER_FILTERS, pickerChoices, type PlayerFilter,
 } from './gamePicker';
 
-/** Searchable game picker for the New room form (#129), built on the ARIA
- *  combobox/listbox pattern so keyboard and screen-reader use work. */
-export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice, busy }: {
+/** Searchable game picker, built on the ARIA combobox/listbox pattern so keyboard and
+ *  screen-reader use work. New room (#129) uses it to choose a game to host. With `pickAll`
+ *  (the Leaderboard, #132) it is a filter: a pinned "All games" choice, no selected-game card, no hint. */
+export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice, busy, pickAll }: {
   games: GameInfo[];
   value: string;
   onChange(id: string): void;
@@ -17,7 +19,10 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
   tierOf(id: string): number;
   onPractice?: (id: string) => void;
   busy?: boolean;
+  /** Filter mode: label of the pinned choice whose id is `all`. */
+  pickAll?: string;
 }) {
+  const all = useMemo(() => (pickAll ? allGamesChoice(pickAll) : null), [pickAll]);
   const uid = useId();
   const labelId = `${uid}-label`;
   const listId = `${uid}-list`;
@@ -27,9 +32,9 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
   const [expanded, setExpanded] = useState(false);
   const [active, setActive] = useState(0);
 
-  const shown = useMemo(() => filterGames(games, query, chip), [games, query, chip]);
+  const shown = useMemo(() => pickerChoices(games, query, chip, all), [games, query, chip, all]);
   const groups = useMemo(() => groupGames(shown), [shown]);
-  const selected = games.find((g) => g.id === value);
+  const selected = all && value === ALL_GAMES_ID ? all : games.find((g) => g.id === value);
   const locked = selected ? isGameLocked(selected, open) : false;
   const q = query.trim();
 
@@ -81,7 +86,7 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
           {isLocked && '🔒 '}
           {highlightSegments(g.name, q).map((part, i) => part.hit ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>)}
         </span>
-        <span className="game-option-meta">{isLocked ? (tier ? `tier ${tier}` : 'not on your ladder') : `${players(g)} players`}</span>
+        <span className="game-option-meta">{g === all ? `${games.length} games` : isLocked ? (tier ? `tier ${tier}` : 'not on your ladder') : `${players(g)} players`}</span>
         <span className="game-option-desc">
           {highlightSegments(g.description, q).map((part, i) => part.hit ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>)}
         </span>
@@ -102,7 +107,7 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
           aria-autocomplete="list" aria-labelledby={labelId} autoComplete="off"
           placeholder={selected ? `Selected: ${selected.name} (type to search)` : 'Search games…'} />
         <span className="combo-icon" aria-hidden="true">⌕</span>
-        <span className="combo-count" aria-live="polite">{expanded ? `${shown.length} of ${games.length}` : ''}</span>
+        <span className="combo-count" aria-live="polite">{expanded ? `${shown.length} of ${games.length + (all ? 1 : 0)}` : ''}</span>
         {expanded && (
           <>
             <div className="game-filters" role="group" aria-label="Filter games by player count">
@@ -119,7 +124,7 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
                   ? shown.map(row)
                   : groups.map((group) => (
                     <div key={group.category} role="group" aria-label={group.category}>
-                      <div className="game-group-label" aria-hidden="true">{group.category}</div>
+                      {group.category !== ALL_GAMES_CATEGORY && <div className="game-group-label" aria-hidden="true">{group.category}</div>}
                       {group.games.map(row)}
                     </div>
                   ))}
@@ -127,7 +132,7 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
           </>
         )}
       </div>
-      {selected && (
+      {selected && !all && (
         <div className="game-selected-card">
           <strong>{locked ? '🔒 ' : ''}{selected.name}</strong>
           <span>{selected.description}</span>
@@ -146,7 +151,7 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
           )}
         </div>
       )}
-      <p className="hint">Shared games from your PC and web-game plug-ins come in later phases.</p>
+      {!all && <p className="hint">Shared games from your PC and web-game plug-ins come in later phases.</p>}
     </div>
   );
 }
