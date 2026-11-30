@@ -70,6 +70,43 @@ export const GAMES: Record<string, GameModule<any, any>> = {
   [bountyBoard.id]: bountyBoard,
 };
 
+// Search/grouping metadata for the New room picker (#129). Kept in one place
+// so every game module does not need its own category and tag fields.
+const GAME_META: Record<string, { category: string; tags: string[] }> = {
+  chess: { category: 'Classic', tags: ['board', 'strategy'] },
+  fourinarow: { category: 'Classic', tags: ['board', 'quick'] },
+  checkers: { category: 'Classic', tags: ['board', 'strategy'] },
+  snakes: { category: 'Classic', tags: ['dice', 'family'] },
+  ludo: { category: 'Classic', tags: ['dice', 'family'] },
+  chinesecheckers: { category: 'Classic', tags: ['board', 'family'] },
+  landgrab: { category: 'Classic', tags: ['board', 'trading'] },
+  ship2shore: { category: 'Classic', tags: ['strategy', 'team'] },
+  cameratable: { category: 'Classic', tags: ['board', 'camera'] },
+  hearts: { category: 'Cards', tags: ['cards'] },
+  spades: { category: 'Cards', tags: ['cards', 'partners'] },
+  thirtyone: { category: 'Cards', tags: ['cards'] },
+  ginrummy: { category: 'Cards', tags: ['cards'] },
+  bridge: { category: 'Cards', tags: ['cards', 'partners'] },
+  poophead: { category: 'Cards', tags: ['cards', 'family'] },
+  blackjack: { category: 'Casino', tags: ['cards', 'casino'] },
+  poker: { category: 'Casino', tags: ['cards', 'casino'] },
+  roulette: { category: 'Casino', tags: ['casino', 'dice'] },
+  craps: { category: 'Casino', tags: ['casino', 'dice'] },
+  bingo: { category: 'Party', tags: ['family'] },
+  cluewords: { category: 'Party', tags: ['word', 'team'] },
+  whatami: { category: 'Party', tags: ['word', 'team'] },
+  filltheblank: { category: 'Party', tags: ['word', 'party'] },
+  whodat: { category: 'Party', tags: ['guess', 'family'] },
+  bountyboard: { category: 'Party', tags: ['board', 'strategy'] },
+  colourclash: { category: 'Quick', tags: ['cards', 'quick'] },
+  letterworks: { category: 'Quick', tags: ['word', 'quick'] },
+  seabattle: { category: 'Arcade', tags: ['strategy'] },
+  realmduel: { category: 'Arcade', tags: ['strategy', 'fantasy'] },
+  realmbattle: { category: 'Arcade', tags: ['strategy', 'fantasy', 'team'] },
+  pong: { category: 'Arcade', tags: ['realtime', 'arcade'] },
+  manormystery: { category: 'Story', tags: ['mystery', 'team'] },
+};
+
 export function gameList() {
   return Object.values(GAMES).map((g) => ({
     id: g.id,
@@ -81,5 +118,7 @@ export function gameList() {
     defaultConfig: g.defaultConfig,
     tableCamera: !!g.tableCamera,
     bots: !!BOTS[g.id],
+    category: GAME_META[g.id]?.category ?? 'Other',
+    tags: GAME_META[g.id]?.tags ?? [],
   }));
 }
