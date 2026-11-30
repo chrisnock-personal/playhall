@@ -810,3 +810,13 @@ button.pile:not(:disabled) { cursor: pointer; } button.pile:not(:disabled):hover
 /* .btn is nowrap; let the long practice label wrap so the card fits a 390px phone (#130 overflow) */
 .game-selected-card .learn-btn { white-space: normal; height: auto; min-height: 36px; padding: 8px 12px; text-align: center; justify-self: start; }
 @media (max-width: 560px) { .game-listbox { max-height: 240px; } }
+
+/* Leaderboard game dropdown + period picker (#132): one row, full width on phones */
+.board-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 4px 0 16px; }
+.board-filters > .game-picker { flex: 1 1 260px; min-width: 0; max-width: 420px; }
+.board-name { margin: 0 0 16px; max-width: 320px; }
+@media (max-width: 560px) {
+  .board-filters > * { flex: 1 1 100%; max-width: none; }
+  .board-filters .segmented { display: flex; width: 100%; }
+  .board-filters .segmented button { flex: 1; }
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { GameInfo } from './useGames';
 import {
   filterGames, fitsPlayerFilter, groupGames, highlightSegments, isGameLocked, type PlayerFilter,
+  ALL_GAMES_ID, allGamesChoice, cameraNameOptions, pickerChoices,
 } from './gamePicker';
 
 function game(id: string, extra: Partial<GameInfo> = {}): GameInfo {
@@ -53,4 +54,31 @@ test('highlighting marks the matched part only', () => {
   ]);
   assert.deepEqual(highlightSegments('Chess', 'zzz'), [{ text: 'Chess', hit: false }]);
   assert.deepEqual(highlightSegments('Chess', ''), [{ text: 'Chess', hit: false }]);
+});
+
+// Leaderboard game dropdown (#132)
+test('the leaderboard opens on All games, pinned first', () => {
+  assert.equal(ALL_GAMES_ID, 'all');
+  const all = allGamesChoice('All games');
+  const ids = pickerChoices(GAMES, '', 'all', all).map((g) => g.id);
+  assert.deepEqual(ids, ['all', 'chess', 'hearts', 'ship']);
+  assert.equal(all.name, 'All games');
+});
+
+test('All games stays pinned at the top and ignores the player-count chip', () => {
+  const all = allGamesChoice('All games');
+  assert.deepEqual(pickerChoices(GAMES, '', 'two', all).map((g) => g.id), ['all', 'chess']);
+  assert.deepEqual(pickerChoices(GAMES, 'every', 'all', all).map((g) => g.id), ['all']);
+  assert.deepEqual(pickerChoices(GAMES, 'chess', 'all', all).map((g) => g.id), ['chess']);
+  assert.deepEqual(pickerChoices(GAMES, 'queen', 'all', all).map((g) => g.id), ['hearts']);
+});
+
+test('without a pinned choice the list is the New room list', () => {
+  assert.deepEqual(pickerChoices(GAMES, '', 'all', null).map((g) => g.id), ['chess', 'hearts', 'ship']);
+});
+
+test('the camera-table name starts on Every game together, then each name with its count', () => {
+  const opts = cameraNameOptions([{ key: 'bingo', name: 'Bingo', games: 3 }, { key: 'quiz', name: 'Quiz', games: 1 }]);
+  assert.deepEqual(opts[0], { value: '', label: 'Every game together' });
+  assert.deepEqual(opts.slice(1), [{ value: 'bingo', label: 'Bingo (3)' }, { value: 'quiz', label: 'Quiz (1)' }]);
 });
