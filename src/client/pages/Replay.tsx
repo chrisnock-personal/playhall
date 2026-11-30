@@ -81,6 +81,10 @@ export function Replay({ session, onSignOut, id }: { session: Session; onSignOut
               </div>
             </div>
             <div className="replay-stage stage">{Stage && snap && <Stage snap={snap} receivedAt={Date.now()} send={() => {}} />}</div>
+            {n === 0 ? (
+              // A game that ended before anyone moved (e.g. a player left at once).
+              <p className="replay-controls muted" role="status">No moves were made in this game, so there’s nothing to step through.</p>
+            ) : (
             <div className="replay-controls" role="group" aria-label="Replay controls">
               <button className="btn small" onClick={() => setStep(0)} disabled={step === 0}>First</button>
               <button className="btn small" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0}>Back</button>
@@ -90,6 +94,7 @@ export function Replay({ session, onSignOut, id }: { session: Session; onSignOut
               <button className="btn small primary" onClick={() => setStep((s) => Math.min(n, s + 1))} disabled={step === n}>Next</button>
               <button className="btn small" onClick={() => setStep(n)} disabled={step === n}>Last</button>
             </div>
+            )}
           </>
         )}
         {!data && !error && <p className="muted">Loading…</p>}

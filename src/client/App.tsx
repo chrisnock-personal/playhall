@@ -1,6 +1,6 @@
 import { useTournamentAlerts } from './useTournamentAlerts';
 import { TournamentsPage } from './pages/Tournaments';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ChangePassword } from './ChangePassword';
 import { Settings } from './pages/Settings';
 import { loadSession, saveSession, type Session } from './api';
@@ -34,7 +34,10 @@ export function App() {
   const roomCode = /^#\/r\/([A-Za-z0-9]+)/.exec(hash)?.[1]?.toUpperCase() ?? null;
 
   const signIn = (s: Session) => { saveSession(s); setSession(s); };
-  const signOut = () => { saveSession(null); setSession(null); };
+  // Stable, because pages refetch when it changes: a new one on every render
+  // (the tournament check re-renders every 15 s) reloaded the page's data and
+  // threw a replay back to its last move while you stepped through it.
+  const signOut = useCallback(() => { saveSession(null); setSession(null); }, []);
 
   // Refresh who we are once per load (e.g. made an admin since signing in).
   const token = session?.token;
