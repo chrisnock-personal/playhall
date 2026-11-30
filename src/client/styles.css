@@ -787,3 +787,28 @@ button.pile:not(:disabled) { cursor: pointer; } button.pile:not(:disabled):hover
 .rp-ticket span { height: 22px; display: grid; place-items: center; font: 700 11px var(--body); color: #2a2230; background: #fff; border-radius: 3px; position: relative; }
 .rp-ticket span.blank { background: #c9b9df; }
 .rp-ticket span.marked::after { content: ''; position: absolute; inset: 15%; border-radius: 50%; background: rgba(214,51,108,.55); }
+
+/* Searchable games dropdown in New room (#129) */
+.game-picker { position: relative; }
+.combo { position: relative; }
+.combo-input { width: 100%; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 76px 9px 34px; font: inherit; }
+.combo-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.combo-icon { position: absolute; left: 12px; top: 9px; color: var(--muted); pointer-events: none; }
+.combo-count { position: absolute; right: 12px; top: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
+.game-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 2px 4px; }
+.game-filters .chip { height: 28px; padding: 0 10px; font-size: 12px; }
+.game-listbox { position: absolute; left: 0; right: 0; top: calc(100% - 4px); z-index: 15; max-height: 320px; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+.game-group-label { padding: 8px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.game-option { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.game-option:hover, .game-option.active { background: var(--hover); }
+.game-option.active { outline: 1px solid var(--accent); }
+.game-option.locked { opacity: .55; cursor: not-allowed; }
+.game-option-name { font-weight: 600; }
+.game-option-meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.game-option-desc { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.game-option mark { background: transparent; color: var(--accent-hover); padding: 0; }
+.game-selected-card { display: grid; gap: 4px; margin-top: 8px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.game-selected-card strong { font-family: var(--head); }
+/* .btn is nowrap; let the long practice label wrap so the card fits a 390px phone (#130 overflow) */
+.game-selected-card .learn-btn { white-space: normal; height: auto; min-height: 36px; padding: 8px 12px; text-align: center; justify-self: start; }
+@media (max-width: 560px) { .game-listbox { max-height: 240px; } }

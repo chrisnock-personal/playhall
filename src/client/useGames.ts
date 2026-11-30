@@ -6,7 +6,10 @@ export interface GameInfo { id: string; name: string; description: string; seats
   /** Played on a real table under a typed name (the camera table): a leaderboard per name. */
   tableCamera?: boolean;
   /** The host can put computer players in free seats (#18). */
-  bots?: boolean }
+  bots?: boolean;
+  /** Search/grouping fields for the New room picker (#129). */
+  category?: string;
+  tags?: string[] }
 
 let cache: GameInfo[] | null = null;
 
