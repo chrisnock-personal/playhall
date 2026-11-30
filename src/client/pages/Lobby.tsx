@@ -5,7 +5,7 @@ import type { PublicPlatform } from '../../shared/platform';
 import { GAME_CLIENTS } from '../games';
 import { Avatar } from '../ui';
 import { AppBar } from '../AppBar';
-import { HowToPlay } from '../HowToPlay';
+import { GamesDropdown } from '../GamesDropdown';
 import { useGames, type GameInfo } from '../useGames';
 import { useProgression } from '../useProgression';
 import { LadderCard } from '../LadderCard';
@@ -188,28 +188,8 @@ function NewRoom({ session, games, prog }: { session: Session; games: GameInfo[]
       <label className="field"><span>Room name</span>
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={`${session.user.name}’s ${game?.name ?? 'game'}`} />
       </label>
-      <fieldset className="field">
-        <legend>Game</legend>
-        {games.map((g) => (
-          <div key={g.id}>
-            <label className={`game-pick${g.id === gameId ? ' on' : ''}${open && !open.has(g.id) ? ' locked' : ''}`}>
-              <input type="radio" name="game" value={g.id} checked={g.id === gameId} disabled={!!open && !open.has(g.id)} onChange={() => { setGameId(g.id); setConfig(null); }} />
-              <span className="game-pick-head"><strong>{open && !open.has(g.id) ? '🔒 ' : ''}{g.name}</strong>{open && !open.has(g.id) && <span className="muted">{tierOf(g.id) ? `tier ${tierOf(g.id)}` : 'not on your ladder'}</span>}<span className="muted">{g.minPlayers === g.seats.length ? g.seats.length : `${g.minPlayers}-${g.seats.length}`} players</span></span>
-              <span className="muted">{g.description}</span>
-            </label>
-            {g.id === gameId && g.howToPlay && (
-              <details className="rules-peek">
-                <summary>How to play {g.name}</summary>
-                <HowToPlay rules={g.howToPlay} pictures={GAME_CLIENTS[g.id]?.rulesPictures} />
-              </details>
-            )}
-            {g.id === gameId && g.bots && (!open || open.has(g.id)) && (
-              <button type="button" className="btn small learn-btn" disabled={busy} onClick={() => practise(g.id)}>Learn by playing: a practice game with a coach</button>
-            )}
-          </div>
-        ))}
-        <p className="hint">Shared games from your PC and web-game plug-ins come in later phases.</p>
-      </fieldset>
+      <GamesDropdown games={games} value={gameId} open={open} tierOf={tierOf} busy={busy}
+        onChange={(id) => { setGameId(id); setConfig(null); }} onPractice={practise} />
       {Picker && game && <Picker value={config ?? game.defaultConfig} onChange={setConfig} />}
       <label className="check"><input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} /> Show it in the lobby (off: invite link only)</label>
       <label className="field"><span>Password (optional: makes the room private)</span>
