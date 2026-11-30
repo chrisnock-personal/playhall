@@ -250,8 +250,14 @@ export function GameActions({ snap, send, minPlayers, resign = true, children }:
   const ready = seated >= need;
   const result = snap.game.result;
   const winnerLabel = result?.winner ? snap.seats.find((s) => s.id === result.winner)?.label : null;
+  // A watcher can sit from the table itself, not only from the players panel
+  // (which is compact, hidden or below the table on small screens).
+  const freeSeat = snap.seats.find((s) => !s.userId);
+  const canSit = !playing && !!freeSeat && !snap.you.seat && !snap.you.locked
+    && (snap.room.settings.seatPolicy === 'open' || snap.you.host);
   return (
     <div className="stage-actions">
+      {canSit && <button className="btn small primary" onClick={() => send({ t: 'sit', seat: freeSeat!.id })}>Take a seat</button>}
       {result && !playing && (
         <span className="result-pill">{result.aborted ? `Stopped: ${result.reason}` : result.teamWin ? `Team win: ${result.reason}` : `${winnerLabel ? `${winnerLabel} wins` : 'Draw'} by ${result.reason}`}</span>
       )}

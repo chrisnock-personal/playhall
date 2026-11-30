@@ -38,7 +38,9 @@ export function SeatsPanel({ state, onCycle, onExpand, stage, game, voice, video
         {/* Free seats can't be taken during a game, so they're left out. */}
         {snap.seats.filter((s) => s.userId || snap.game.status !== 'playing').map((s) => {
           const m = snap.members.find((x) => x.userId === s.userId);
-          const avatar = s.userId ? <Avatar name={s.name ?? '?'} id={s.userId} size={40} dim={m ? !m.online : false} /> : <span className="free-dot big">+</span>;
+          const avatar = s.userId ? <Avatar name={s.name ?? '?'} id={s.userId} size={40} dim={m ? !m.online : false} />
+            : canSit(true) ? <button className="free-dot big" aria-label={`Sit here: ${s.label}`} title="Sit here" onClick={() => send({ t: 'sit', seat: s.id })}>+</button>
+            : <span className="free-dot big">+</span>;
           return (
             <div key={s.id} className="seat-mini" title={`${s.label}: ${s.name ?? 'free'}`}>
               {s.userId ? <VideoTile voice={voice} channel="table" id={s.userId} name={s.name ?? '?'} fallback={avatar} className="mini" /> : avatar}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { GameClient, StageProps } from './types';
-import { COLOURS, Die, Pawn } from '../kit/kit';
+import { COLOURS, Die, GameActions, Pawn } from '../kit/kit';
 import { isOwnable, spacePrice, type LandgrabView } from '../../shared/games/landgrab';
 import './landgrab.css';
 
@@ -46,8 +46,32 @@ function Board({ v, onPick }: { v: LandgrabView; onPick: (id: number) => void })
   );
 }
 
-function Stage({ snap, send }: StageProps) {
-  const v = (snap as any).game.view as LandgrabView;
+/** Before the first game there's no view yet: show who's in, and Start. */
+function Stage(props: StageProps) {
+  const { snap, send } = props;
+  const v = snap.game.view as LandgrabView | null;
+  if (!v) {
+    return (
+      <div className="lg-stage">
+        <div className="lg-main">
+          <div className="lg-players">
+            {snap.seats.filter((s) => s.userId).map((s, i) => (
+              <div key={s.id} className="lg-player">
+                <span className="lg-dot" style={{ background: (COLOURS[s.id] ?? COLOURS[i % 6])?.fill ?? '#888' }} />
+                <span className="lg-pname">{s.name}</span>
+              </div>
+            ))}
+          </div>
+          <div className="lg-muted">Port Briar is waiting for players. Sit down, then the host starts the game.</div>
+          <GameActions snap={snap} send={send} minPlayers={2} />
+        </div>
+      </div>
+    );
+  }
+  return <Table {...props} v={v} />;
+}
+
+function Table({ snap, send, v }: StageProps & { v: LandgrabView }) {
   const you = snap.you?.seat ?? v.you;
   const [selected, setSelected] = useState<number | null>(null);
   const [tradeTo, setTradeTo] = useState<string>('');
@@ -61,7 +85,7 @@ function Stage({ snap, send }: StageProps) {
   const mine = useMemo(() => v.board.filter((s) => v.owned[s.id]?.owner === you), [v, you]);
   const others = v.order.filter((p) => p !== you && !v.bankrupt.includes(p));
 
-  const act = (action: unknown) => send({ type: 'act', action } as any);
+  const act = (action: unknown) => send({ t: 'act', action });
 
   const selectedSpace = selected != null ? v.board[selected] : null;
   const selectedOwned = selected != null ? v.owned[selected] : null;
@@ -80,6 +104,8 @@ function Stage({ snap, send }: StageProps) {
           ))}
         </div>
         <Board v={v} onPick={(id) => setSelected(id)} />
+        {/* No resign: Landgrab has no resign move (going bankrupt is the way out). */}
+        <GameActions snap={snap} send={send} minPlayers={2} resign={false} />
         <div className="lg-log">
           {v.log.slice(-8).map((e, i) => <div key={i} className="lg-log-line">{e.text}</div>)}
         </div>

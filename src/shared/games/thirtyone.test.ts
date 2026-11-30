@@ -32,7 +32,8 @@ test('take, then throw one away; not straight back from the discard', () => {
 
 test('a knock gives everyone else one more turn, then the lowest hand loses a life', () => {
   let s = rigged({ amber: ['AS', 'KS', 'QH'], teal: ['3D', '4D', '5D'], violet: ['6H', '7H', '8C'] });
-  assert.match(err(g.act({ ...s, turns: 0 }, 'amber', { type: 'knock' }, 0, ctx)) ?? '', /first turn/);
+  // Knocking (sitting) is allowed on the round's very first turn too.
+  assert.ok(!err(g.act({ ...s, turns: 0 }, 'amber', { type: 'knock' }, 0, ctx)));
   s = ok(g.act(s, 'amber', { type: 'knock' }, 0, ctx));
   assert.equal(s.turn, 'teal');
   for (const p of ['teal', 'violet']) {
