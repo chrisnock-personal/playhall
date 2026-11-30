@@ -3,16 +3,18 @@ import { api, type Session } from '../api';
 import type { BoardNamesResponse, LeaderboardResponse, LeaderboardRow, Period } from '../../shared/protocol';
 import { AppBar } from '../AppBar';
 import { useGames } from '../useGames';
+import { GamesDropdown } from '../GamesDropdown';
+import { ALL_GAMES_ID, cameraNameOptions } from '../gamePicker';
 import { Avatar, Crown, OutcomeChip, PeriodPicker, perGame, winPct } from '../ui';
 
 export function Leaderboard({ session, onSignOut }: { session: Session; onSignOut(): void }) {
   const [period, setPeriod] = useState<Period>('month');
-  const [game, setGame] = useState('chess');
+  // Opens on every game together (#132); the game dropdown picks one.
+  const [game, setGame] = useState(ALL_GAMES_ID);
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const games = useGames();
-  const tabs: [string, string][] = [...games.map((g) => [g.id, g.name] as [string, string]), ['all', 'All games']];
-  // The camera table: a tab per game name played (null = every name together).
+  // The camera table: a choice per game name played (null = every name together, the default).
   const named = !!games.find((g) => g.id === game)?.tableCamera;
   const [names, setNames] = useState<BoardNamesResponse['names']>([]);
   const [name, setName] = useState<string | null>(null);
@@ -21,7 +23,7 @@ export function Leaderboard({ session, onSignOut }: { session: Session; onSignOu
     setNames([]); setName(null);
     if (!named) return;
     api<BoardNamesResponse>(`/leaderboard/names?game=${game}`, { token: session.token })
-      .then((d) => { setNames(d.names); setName(d.names[0]?.key ?? null); })
+      .then((d) => { setNames(d.names); setName(null); })
       .catch(() => {});
   }, [game, named, session.token]);
 
@@ -45,25 +47,21 @@ export function Leaderboard({ session, onSignOut }: { session: Session; onSignOu
             <h1>Leaderboards</h1>
             <p className="muted">3 points for a win, 1 for a draw, 0 for a loss. Ranked from {data?.minGames ?? 5} games in the period.</p>
           </div>
+        </div>
+
+        <div className="board-filters">
+          <GamesDropdown games={games} value={game} onChange={setGame} open={null} tierOf={() => 0} pickAll="All games" />
           <PeriodPicker value={period} onChange={setPeriod} />
         </div>
 
-        <div className="page-tabs" role="tablist">
-          {tabs.map(([id, label]) => (
-            <button key={id} role="tab" aria-selected={game === id} className={game === id ? 'on' : ''} onClick={() => setGame(id)}>{label}</button>
-          ))}
-        </div>
-
         {named && (names.length ? (
-          <div className="page-tabs sub" role="tablist" aria-label="Game name">
-            {names.map((n) => (
-              <button key={n.key} role="tab" aria-selected={name === n.key} className={name === n.key ? 'on' : ''} onClick={() => setName(n.key)}>
-                {n.name} <span className="muted">{n.games}</span>
-              </button>
-            ))}
-            <button role="tab" aria-selected={name === null} className={name === null ? 'on' : ''} onClick={() => setName(null)}>Every game together</button>
-          </div>
-        ) : <p className="muted">No counted camera table games yet. Each game name typed gets its own tab here.</p>)}
+          <label className="field board-name">
+            <span>Camera table name</span>
+            <select value={name ?? ''} onChange={(e) => setName(e.target.value || null)}>
+              {cameraNameOptions(names).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
+        ) : <p className="muted">No counted camera table games yet. Each game name typed gets its own choice here.</p>)}
 
         {error && <p className="form-error" role="alert">{error}</p>}
         {!data && !error && <p className="muted">Loading…</p>}
