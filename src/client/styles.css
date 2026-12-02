@@ -455,7 +455,10 @@ button.pile:not(:disabled) { cursor: pointer; } button.pile:not(:disabled):hover
 /* ---- replays ---- */
 .replay-page { max-width: 1100px; width: 100%; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; }
 .replay-stage { height: min(78vh, 760px); flex: none; }
-.replay-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+/* Pinned to the bottom of the screen: on a short screen (an iPad held sideways,
+   a laptop) the board fills the view and the controls would sit below it. */
+.replay-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+  position: sticky; bottom: 0; z-index: 5; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
 .replay-controls input[type=range] { width: min(360px, 60vw); height: auto; accent-color: var(--accent); }
 
 /* ---- how to play ---- */
