@@ -49,6 +49,35 @@ export function groupGames(games: GameInfo[]): { category: string; games: GameIn
   return groups;
 }
 
+/** The leaderboard's pinned first choice (#132): every game together. */
+export const ALL_GAMES_ID = 'all';
+export const ALL_GAMES_CATEGORY = 'All';
+
+export function allGamesChoice(label: string): GameInfo {
+  return {
+    id: ALL_GAMES_ID, name: label, description: 'Every game, on one board',
+    seats: [], minPlayers: 0, defaultConfig: {}, category: ALL_GAMES_CATEGORY, tags: ['all', 'every', 'leaderboard'],
+  };
+}
+
+/** What the picker lists: the pinned All choice first (when there is one and the search matches it),
+ *  then the games that fit the player-count chip and the search. The All choice ignores the chip. */
+export function pickerChoices(games: GameInfo[], query: string, filter: PlayerFilter, all: GameInfo | null): GameInfo[] {
+  const rest = filterGames(games, query, filter);
+  if (!all) return rest;
+  const q = query.trim().toLowerCase();
+  const matches = !q || [all.name, all.description, ...(all.tags ?? [])].some((f) => f.toLowerCase().includes(q));
+  return matches ? [all, ...rest] : rest;
+}
+
+/** The camera table's name sub-choice (#132). The first option, "Every game together" (value ''), is the default. */
+export function cameraNameOptions(names: { key: string; name: string; games: number }[]): { value: string; label: string }[] {
+  return [
+    { value: '', label: 'Every game together' },
+    ...names.map((n) => ({ value: n.key, label: `${n.name} (${n.games})` })),
+  ];
+}
+
 /** Split text around the first case-insensitive match, for <mark> highlighting. */
 export function highlightSegments(text: string, query: string): { text: string; hit: boolean }[] {
   const q = query.trim();
