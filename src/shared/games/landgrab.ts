@@ -38,8 +38,8 @@ export const GROUPS: Group[] = [
 
 export const GROUP_BY_ID = Object.fromEntries(GROUPS.map((g) => [g.id, g])) as Record<string, Group>;
 
-// 24-space Port Briar board. Locked decisions: 6 two-property districts, 2 ferries,
-// 2 utilities, 4 events (2 Harbour Post, 2 Town Ledger), 4 corners.
+// 24-space Port Briar board: 6 two-property districts, 2 ferries, 1 utility,
+// 3 event spaces (1 Harbour Post, 2 Town Ledger), 2 taxes, 4 corners.
 // Names follow the mockup / Port Briar theme; no trademarks.
 export const BOARD: Space[] = [
   { id: 0, name: 'Start', kind: 'start' },
