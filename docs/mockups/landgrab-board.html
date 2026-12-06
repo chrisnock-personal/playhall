@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!-- Early visual mock-up for issue #117, kept for the record. Its space
+     names and prices were refined during the build; the shipped board is the
+     table in docs/landgrab.md and BOARD in src/shared/games/landgrab.ts. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Landgrab — Port Briar board mockup</title>
+<style>
+  :root { --bg:#E6D5B3; --panel:#A97F57; --ink:#2a1f14; --muted:#5a4a3a; --accent:#4f8cff; --gold:#d4a72c; --green:#3fb950; --red:#f85149; --wood:#8A6440; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  .app { display:grid; grid-template-columns:1fr 280px; grid-template-rows:40px 1fr 120px; height:100vh; }
+  .header { grid-column:1/3; background:var(--wood); color:#fff; padding:8px 20px; display:flex; justify-content:space-between; align-items:center; font-size:13px; }
+  .header .timer { color:#ffd; font-weight:700; }
+  .board { padding:12px; display:grid; grid-template-columns:repeat(7,1fr); grid-template-rows:repeat(7,1fr); gap:4px; background:var(--panel); }
+  .space { background:#f3e9d2; border:1px solid var(--wood); border-radius:4px; padding:4px; font-size:9px; display:flex; flex-direction:column; justify-content:space-between; position:relative; min-height:0; }
+  .space .colorbar { height:4px; border-radius:2px; margin-bottom:2px; }
+  .space.corner { background:#d9c9a8; font-weight:700; }
+  .space.center { background:transparent; border:0; }
+  .space .price { color:var(--muted); font-size:8px; }
+  .token { width:10px; height:10px; border-radius:50%; position:absolute; bottom:2px; right:2px; border:1px solid #fff; }
+  .t1{background:var(--red);} .t2{background:var(--green);} .t3{background:var(--gold);}
+  .tray { padding:12px; background:var(--panel); border-left:1px solid var(--wood); overflow:auto; color:#fff; }
+  .tray h3 { margin:0 0 6px; font-size:12px; text-transform:uppercase; opacity:.85; }
+  .offer { background:#f3e9d2; color:var(--ink); border:1px solid var(--wood); border-radius:6px; padding:8px; margin-bottom:8px; font-size:11px; }
+  .offer .who { color:var(--wood); font-weight:600; }
+  .offer .btns { margin-top:6px; display:flex; gap:4px; }
+  .offer button { font-size:10px; padding:3px 8px; border:0; border-radius:4px; cursor:pointer; background:var(--wood); color:#fff; }
+  .offer button.accept { background:var(--green); color:#000; }
+  .drawer { grid-column:1/3; background:var(--panel); border-top:1px solid var(--wood); padding:10px 20px; display:flex; gap:20px; align-items:center; color:#fff; }
+  .drawer .cash { font-size:16px; font-weight:700; color:var(--gold); }
+  .drawer .props { display:flex; gap:6px; flex-wrap:wrap; }
+  .propchip { padding:3px 7px; border-radius:4px; font-size:10px; background:#f3e9d2; color:var(--ink); border-left:3px solid; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <span>Landgrab — Port Briar · Turn 7 · Round 3/20</span>
+    <span class="timer">⏱ 00:23</span>
+  </div>
+  <div class="board">
+    <!-- top row 0-6 -->
+    <div class="space corner">Start<br><span class="price">collect 200</span></div>
+    <div class="space"><div class="colorbar" style="background:#8b5a2b"></div>Old Town<br><span class="price">60</span><div class="token t1"></div></div>
+    <div class="space"><div class="colorbar" style="background:#8b5a2b"></div>Old Wharf<br><span class="price">60</span></div>
+    <div class="space">Harbour Post</div>
+    <div class="space">North Ferry<br><span class="price">200</span></div>
+    <div class="space"><div class="colorbar" style="background:#87ceeb"></div>Dockside<br><span class="price">100</span><div class="token t2"></div></div>
+    <div class="space"><div class="colorbar" style="background:#87ceeb"></div>Pier Lane<br><span class="price">100</span></div>
+    <!-- row 2 -->
+    <div class="space"><div class="colorbar" style="background:#ffd700"></div>Crown Lane<br><span class="price">260</span></div>
+    <div class="space center"></div><div class="space center"></div><div class="space center"></div><div class="space center"></div><div class="space center"></div>
+    <div class="space"><div class="colorbar" style="background:#87ceeb"></div>Dockside<br><span class="price">100</span></div>
+    <!-- row 3 -->
+    <div class="space"><div class="colorbar" style="background:#ffd700"></div>Crown Hts<br><span class="price">260</span></div>
+    <div class="space center"></div><div class="space center"></div><div class="space center"></div><div class="space center"></div><div class="space center"></div>
+    <div class="space">Harbour Post</div>
+    <!-- row 4 -->
+    <div class="space">Fog Warning</div>
+    <div class="space center"></div><div class="space center"></div><div class="space center"></div><div class="space center"></div><div class="space center"></div>
+    <div class="space">South Ferry<br><span class="price">200</span></div>
+    <!-- row 5 -->
+    <div class="space"><div class="colorbar" style="background:#e03030"></div>Ridge Rd<br><span class="price">220</span></div>
+    <div class="space center"></div><div class="space center"></div><div class="space center"></div><div class="space center"></div><div class="space center"></div>
+    <div class="space"><div class="colorbar" style="background:#d87093"></div>Stall St<br><span class="price">140</span><div class="token t3"></div></div>
+    <!-- row 6 -->
+    <div class="space"><div class="colorbar" style="background:#e03030"></div>Hillcrest<br><span class="price">220</span></div>
+    <div class="space"><div class="colorbar" style="background:#ffa500"></div>High St<br><span class="price">180</span></div>
+    <div class="space"><div class="colorbar" style="background:#ffa500"></div>Uptown<br><span class="price">180</span></div>
+    <div class="space">Town Ledger</div>
+    <div class="space">Fresh Water</div>
+    <div class="space"><div class="colorbar" style="background:#d87093"></div>Market Row<br><span class="price">140</span></div>
+    <div class="space corner">Tide Lock</div>
+  </div>
+  <div class="tray">
+    <h3>Offer tray</h3>
+    <div class="offer">
+      <div class="who">Maya → you</div>
+      Gives: Dockside + 100 cash<br>
+      Wants: Old Town + Old Wharf
+      <div class="btns"><button class="accept">Accept</button><button>Counter</button><button>Decline</button></div>
+    </div>
+    <div class="offer">
+      <div class="who">Auction · North Ferry</div>
+      Current bid 220 (Tom) · 8s left
+      <div class="btns"><button class="accept">Bid 240</button><button>Pass</button></div>
+    </div>
+    <h3 style="margin-top:12px">Players</h3>
+    <div style="font-size:11px;line-height:1.6">
+      <div><span class="token t1" style="position:static;display:inline-block;margin-right:6px"></span> You — 1140 cash</div>
+      <div><span class="token t2" style="position:static;display:inline-block;margin-right:6px"></span> Maya — 920 cash</div>
+      <div><span class="token t3" style="position:static;display:inline-block;margin-right:6px"></span> Tom — 1310 cash</div>
+    </div>
+  </div>
+  <div class="drawer">
+    <div>
+      <div class="cash">1,140</div>
+      <div style="font-size:11px;opacity:.8">Your cash</div>
+    </div>
+    <div class="props">
+      <div class="propchip" style="border-color:#8b5a2b">Old Town</div>
+      <div class="propchip" style="border-color:#8b5a2b">Old Wharf (1 cottage)</div>
+      <div class="propchip" style="border-color:#87ceeb">Dockside</div>
+    </div>
+    <div style="margin-left:auto;font-size:11px;opacity:.8">Cards: Get Out of Tide Lock Free · Roll: 4 + 3 = 7</div>
+  </div>
+</div>
+</body>
+</html>
