@@ -238,7 +238,7 @@ armoured vest and more, at most two per piece, none for the Mayor); checkmate
 wins and the usual chess draws apply; bots at gentle, fair and strong).
 
 **Landgrab** (#117, a property-trading game on our own 24-space Port Briar
-board: six two-property districts, two ferries, two utilities; 1,500 to start
+board: six two-property districts, two ferries, one utility; 1,500 to start
 and 200 for passing Start; buy, auction, build 1-3 cottages then a lodge, trade,
 mortgage, and settle debts; Harbour Post and Town Ledger cards; three doubles or
 the Tide Lock space sends you to jail; last player standing wins, or net worth
