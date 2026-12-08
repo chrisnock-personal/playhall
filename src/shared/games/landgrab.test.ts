@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { landgrab, __test, START_CASH, type LandgrabState } from './landgrab';
+import { landgrab, __test, BOARD, START_CASH, UTILITY_PRICE, type LandgrabState } from './landgrab';
 
 const ctx = (seats = ['amber', 'teal'], random: () => number = seq()) => ({ seats, random });
 function seq(...xs: number[]) { let i = 0; return () => (xs[i++] ?? 0.99); }
@@ -141,4 +141,60 @@ test('deterministic replay with same history', () => {
   const replay = landgrab.replay!(s);
   assert.ok(Array.isArray(replay));
   assert.ok(replay.length >= 1);
+});
+
+test('utilityRent: 4x one works, 10x both works', () => {
+  assert.equal(__test.utilityRent(1, 7), 28);
+  assert.equal(__test.utilityRent(2, 7), 70);
+});
+
+test('board has exactly two works: Fresh Water and Harbour Light', () => {
+  const works = BOARD.filter((sp) => sp.kind === 'utility');
+  assert.deepEqual(works.map((sp) => sp.id), [11, 19]);
+  assert.deepEqual(works.map((sp) => sp.name), ['Fresh Water', 'Harbour Light']);
+  for (const sp of works) assert.equal(sp.group, 'utilities');
+});
+
+test('landing on a works whose owner holds both charges 10x the dice', () => {
+  let s = setup();
+  s = {
+    ...s, phase: 'roll', turn: 'amber', rolled: false,
+    owned: {
+      11: { owner: 'teal', mortgaged: false, build: 0 },
+      19: { owner: 'teal', mortgaged: false, build: 0 },
+    },
+    pos: { ...s.pos, amber: 9 },
+  };
+  // dice 1+1 = 2 (doubles): 9 -> 11 (Fresh Water); teal owns both works, so 10 x 2.
+  s = ok(landgrab.act(s, 'amber', { type: 'roll' }, 0, ctx(['amber','teal'], seq(0/6, 0/6))));
+  assert.equal(s.cash.amber, START_CASH - 20);
+  assert.equal(s.cash.teal, START_CASH + 20);
+});
+
+test('landing on a works whose owner holds one charges 4x the dice', () => {
+  let s = setup();
+  s = {
+    ...s, phase: 'roll', turn: 'amber', rolled: false,
+    owned: { 11: { owner: 'teal', mortgaged: false, build: 0 } },
+    pos: { ...s.pos, amber: 9 },
+  };
+  s = ok(landgrab.act(s, 'amber', { type: 'roll' }, 0, ctx(['amber','teal'], seq(0/6, 0/6))));
+  assert.equal(s.cash.amber, START_CASH - 8);
+  assert.equal(s.cash.teal, START_CASH + 8);
+});
+
+test('v1 save (no entry for space 19) loads with the works buyable', () => {
+  let s = setup();
+  // In a v1 save space 19 was Harbour Tax, a tax space, so owned never has 19.
+  s = {
+    ...s, phase: 'roll', turn: 'amber', rolled: false,
+    owned: {}, pos: { ...s.pos, amber: 17 },
+  };
+  // dice 1+1 = 2 (doubles): 17 -> 19, now Harbour Light, unowned.
+  s = ok(landgrab.act(s, 'amber', { type: 'roll' }, 0, ctx(['amber','teal'], seq(0/6, 0/6))));
+  assert.equal(s.phase, 'buy');
+  assert.equal(s.pendingSpace, 19);
+  s = ok(landgrab.act(s, 'amber', { type: 'buy' }, 0, ctx()));
+  assert.equal(s.owned[19]?.owner, 'amber');
+  assert.equal(s.cash.amber, START_CASH - UTILITY_PRICE);
 });
