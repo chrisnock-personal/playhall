@@ -38,8 +38,8 @@ export const GROUPS: Group[] = [
 
 export const GROUP_BY_ID = Object.fromEntries(GROUPS.map((g) => [g.id, g])) as Record<string, Group>;
 
-// 24-space Port Briar board: 6 two-property districts, 2 ferries, 1 utility,
-// 3 event spaces (1 Harbour Post, 2 Town Ledger), 2 taxes, 4 corners.
+// 24-space Port Briar board: 6 two-property districts, 2 ferries, 2 utilities,
+// 3 event spaces (1 Harbour Post, 2 Town Ledger), 1 tax, 4 corners.
 // Names follow the mockup / Port Briar theme; no trademarks.
 export const BOARD: Space[] = [
   { id: 0, name: 'Start', kind: 'start' },
@@ -61,7 +61,7 @@ export const BOARD: Space[] = [
   { id: 16, name: 'Safe Mooring', kind: 'parking' },
   { id: 17, name: 'Hillcrest', kind: 'district', group: 'hillcrest' },
   { id: 18, name: 'Ridge Road', kind: 'district', group: 'hillcrest' },
-  { id: 19, name: 'Harbour Tax', kind: 'tax' },
+  { id: 19, name: 'Harbour Light', kind: 'utility', group: 'utilities' },
   { id: 20, name: 'Fog Warning', kind: 'go-to-jail' },
   { id: 21, name: 'Crown Heights', kind: 'district', group: 'crown' },
   { id: 22, name: 'Crown Lane', kind: 'district', group: 'crown' },
@@ -78,7 +78,9 @@ export const MAX_DOUBLES = 3;
 export const FERRY_PRICE = 200;
 export const UTILITY_PRICE = 150;
 export const TAX_DUES = 100; // Tide Dues (income tax analogue)
-export const TAX_HARBOUR = 150; // Harbour Tax (luxury analogue)
+/** Tax amounts by space id. Space 19 was the second tax (Harbour Tax) until
+ *  #137 put the second works there; only Tide Dues remains. */
+export const TAX_BY_SPACE: Record<number, number> = { 7: TAX_DUES };
 
 export type BuildLevel = 0 | 1 | 2 | 3 | 4; // 0=none,1-3 cottages,4=lodge
 
@@ -616,7 +618,7 @@ function landOn(s: LandgrabState, seat: SeatId, spaceId: number, diceTotal: numb
   let next = s;
   if (sp.kind === 'go-to-jail') return sendToJail(next, seat);
   if (sp.kind === 'tax') {
-    const amount = sp.id === 7 ? TAX_DUES : TAX_HARBOUR;
+    const amount = TAX_BY_SPACE[sp.id] ?? 0;
     next = logMsg(next, `${seat} pays ${amount} ${sp.name}`);
     if ((next.cash[seat] ?? 0) < amount) return beginDebt(next, seat, 'bank', amount, sp.name);
     return giveCash(next, seat, 'bank', amount);
