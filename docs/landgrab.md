@@ -12,7 +12,7 @@ everything.
 ## The board: Port Briar
 
 24 spaces, so a lap is quick and rent escalates fast: six two-property
-districts, two ferries, one utility, three event spaces and four corners.
+districts, two ferries, two utilities, three event spaces and four corners.
 
 | # | Space | Kind | Group / price |
 |---|---|---|---|
@@ -35,7 +35,7 @@ districts, two ferries, one utility, three event spaces and four corners.
 | 16 | Safe Mooring | corner | Free parking, collects nothing |
 | 17 | Hillcrest | district | Hillcrest, 220 |
 | 18 | Ridge Road | district | Hillcrest, 220 |
-| 19 | Harbour Tax | tax | pay 150 |
+| 19 | Harbour Light | utility | Utilities, 150 |
 | 20 | Fog Warning | corner | go to Tide Lock |
 | 21 | Crown Heights | district | Crown Heights, 260 |
 | 22 | Crown Lane | district | Crown Heights, 260 |
@@ -46,7 +46,7 @@ districts, two ferries, one utility, three event spaces and four corners.
 - Start with 1,500 cash and collect 200 each time you pass Start.
 - Two dice. Doubles give another roll; three doubles in a row send you to
   Tide Lock.
-- The two taxes (Tide Dues 100, Harbour Tax 150) go to the bank. Safe Mooring
+- The one tax (Tide Dues 100) goes to the bank. Safe Mooring
   collects nothing, which keeps the economy stable.
 
 ## Rent and building
@@ -67,7 +67,9 @@ Rent by build level (none, 1-3 cottages, lodge):
 - Build only on a complete district, and build evenly across it (one cottage
   on each before a second anywhere). A lodge needs the full set as well.
 - A district with a mortgaged property can't be built on.
-- Ferries: rent 25 with one, 50 with both. Utility: four times the dice roll.
+- Ferries: rent 25 with one, 50 with both. Utilities (Fresh Water and
+  Harbour Light): four times the dice roll with one works, ten times when
+  one player owns both.
 - Mortgage a property for half its price, and unmortgage it for 55%. A
   mortgaged property collects no rent.
 
@@ -128,12 +130,11 @@ build and trade; the balance script is `scripts/landgrab-bots.ts`. The module
 is wrapped in `withHistory`, and all dice and shuffles come from `randInt`, so
 a finished game replays from its history.
 
-## Known gap: one utility
+## Saved v1 games
 
-The locked decisions asked for two utilities, but the 24-space board has one
-(Fresh Water): the second works space ended up as Harbour Tax. Rent for a
-utility is four times the dice roll, or ten times when one player owns both,
-so the ten-times rate can never happen today. Either a second works goes on
-the board (replacing a tax) or the two-utility rate comes out of
-`utilityRent()`. Not changed with this document: it alters the economy and the
-meaning of saved boards.
+Space 19 was Harbour Tax until #137 put the second works (Harbour Light)
+there. Tax spaces can't be owned, so no v1 save has an entry for 19: a v1
+game in progress loads with Harbour Light unowned and buyable, and play
+continues. One caveat: a v1 recorded history can't be replayed faithfully,
+because a roll that landed on the old tax now offers to buy the works
+instead; finished games are unaffected.
