@@ -456,14 +456,17 @@ function nextActive(s: LandgrabState, from: SeatId): SeatId {
 }
 
 function advanceRoundIfNeeded(s: LandgrabState, next: SeatId): LandgrabState {
-  // increment round when we reach startSeat again in active order
-  if (next === s.startSeat) return { ...s, round: s.round + 1 };
-  // if startSeat bankrupt, use first active as anchor - keep simple: when wrapping past original startSeat index.
-  const order = activePlayers(s);
-  const startIdx = order.indexOf(s.startSeat);
-  const nextIdx = order.indexOf(next);
-  const prevIdx = (nextIdx - 1 + order.length) % order.length;
-  if (startIdx >= 0 && prevIdx === order.indexOf(s.turn) && nextIdx === startIdx) return { ...s, round: s.round + 1 };
+  // A round ends when play wraps past the start seat's place in the seating order.
+  // Each seat is measured by its distance from the start seat, counting bankrupt
+  // seats too, so the round still advances when the start seat is out. This is
+  // worked out from the current state, so games already in progress need no migration.
+  const n = s.order.length;
+  const origin = s.order.indexOf(s.startSeat);
+  const from = s.order.indexOf(s.turn);
+  const to = s.order.indexOf(next);
+  if (origin < 0 || from < 0 || to < 0) return s;
+  const rank = (i: number) => (i - origin + n) % n;
+  if (rank(to) < rank(from)) return { ...s, round: s.round + 1 };
   return s;
 }
 
