@@ -198,3 +198,80 @@ test('v1 save (no entry for space 19) loads with the works buyable', () => {
   assert.equal(s.owned[19]?.owner, 'amber');
   assert.equal(s.cash.amber, START_CASH - UTILITY_PRICE);
 });
+
+// Round counting when seats go bankrupt (#139). Each turn is ended as a player would end it.
+const FOUR = ['amber', 'teal', 'violet', 'rose'];
+const fourSeats = () => ctx(FOUR);
+function endTurn(s: LandgrabState): LandgrabState {
+  return ok(landgrab.act({ ...s, phase: 'build', rolled: true, doubles: 0 }, s.turn, { type: 'end-turn' }, 0, fourSeats()));
+}
+function playOn(s: LandgrabState, maxTurns = 400): LandgrabState {
+  for (let i = 0; i < maxTurns && !s.result; i++) s = endTurn(s);
+  return s;
+}
+function withBankrupt(seats: string[], turn: string, round = 1): LandgrabState {
+  const s = setup(FOUR);
+  const cash = { ...s.cash };
+  for (const seat of seats) cash[seat] = 0;
+  return { ...s, bankrupt: seats, cash, turn, round, phase: 'build', rolled: true };
+}
+
+test('start seat bankrupt: a round still ends when play wraps past it, and the game ends at the limit', () => {
+  // Amber (start seat) is out. Turns run teal, violet, rose, then wrap to teal: one round.
+  let s = withBankrupt(['amber'], 'teal');
+  s = endTurn(s); assert.equal(s.turn, 'violet'); assert.equal(s.round, 1);
+  s = endTurn(s); assert.equal(s.turn, 'rose'); assert.equal(s.round, 1);
+  s = endTurn(s); assert.equal(s.turn, 'teal'); assert.equal(s.round, 2);
+  s = playOn(s);
+  assert.ok(s.result, 'game should finish');
+  assert.equal(s.result?.reason, '20 rounds complete');
+  assert.equal(s.round, 21);
+});
+
+test('a game already stuck at the round limit when it loads finishes on the next wrap', () => {
+  // Saved before the fix: round 20, start seat bankrupt, play with rose.
+  let s = withBankrupt(['amber'], 'rose', 20);
+  s = endTurn(s);
+  assert.equal(s.turn, 'teal');
+  assert.equal(s.round, 21);
+  assert.equal(s.result?.reason, '20 rounds complete');
+});
+
+test('second seat bankrupt, start seat still active: rounds advance as before', () => {
+  let s = withBankrupt(['teal'], 'violet');
+  s = endTurn(s); assert.equal(s.turn, 'rose'); assert.equal(s.round, 1);
+  s = endTurn(s); assert.equal(s.turn, 'amber'); assert.equal(s.round, 2);
+  s = playOn(s);
+  assert.equal(s.result?.reason, '20 rounds complete');
+  assert.equal(s.round, 21);
+});
+
+test('start seat and another seat bankrupt: one round per lap of the remaining seats', () => {
+  // Amber and violet are out. Active seats in order: teal, rose.
+  let s = withBankrupt(['amber', 'violet'], 'teal');
+  s = endTurn(s); assert.equal(s.turn, 'rose'); assert.equal(s.round, 1);
+  s = endTurn(s); assert.equal(s.turn, 'teal'); assert.equal(s.round, 2);
+  s = playOn(s);
+  assert.equal(s.result?.reason, '20 rounds complete');
+  assert.equal(s.round, 21);
+});
+
+test('several seats bankrupt, including the start seat: the game still ends at the limit', () => {
+  // Amber and violet are out (the start seat and a middle seat). Teal and rose remain,
+  // so the game is not over; round 5 is at rose's turn and the wrap goes to teal.
+  let s = withBankrupt(['amber', 'violet'], 'rose', 5);
+  s = endTurn(s); assert.equal(s.turn, 'teal'); assert.equal(s.round, 6);
+  s = playOn(s);
+  assert.equal(s.result?.reason, '20 rounds complete');
+  assert.equal(s.round, 21);
+});
+
+test('the start seat being bankrupt in the middle of a round does not add or skip rounds', () => {
+  // Round 3, teal's turn. Teal then rose, then amber goes bankrupt during violet's turn.
+  let s = withBankrupt([], 'teal', 3);
+  s = endTurn(s); assert.equal(s.turn, 'violet'); assert.equal(s.round, 3);
+  // Amber goes bankrupt during violet's turn: the next active seat after violet is rose.
+  s = { ...s, bankrupt: ['amber'] };
+  s = endTurn(s); assert.equal(s.turn, 'rose'); assert.equal(s.round, 3);
+  s = endTurn(s); assert.equal(s.turn, 'teal'); assert.equal(s.round, 4);
+});
