@@ -11,7 +11,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': { target: 'http://localhost:8450' },
+      // Trailing slash: a bare '/api' would also catch the client module /api.ts.
+      '/api/': { target: 'http://localhost:8450' },
       '/ws': { target: 'ws://localhost:8450', ws: true },
     },
   },
