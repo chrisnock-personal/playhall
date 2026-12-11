@@ -790,10 +790,17 @@ function endTurn(s: LandgrabState): LandgrabState {
   return next;
 }
 
+/** Restore the turn holder's phase after a debt is cleared. A state left in
+ *  phase 'debt' with no debt refuses every action, stalling the game (#143). */
+function leaveDebtPhase(s: LandgrabState): LandgrabState {
+  if (s.phase !== 'debt' || s.debt) return s;
+  return { ...s, phase: s.rolled ? 'build' : 'roll' };
+}
+
 function afterMoveResolution(s: LandgrabState): LandgrabState {
   let next = s;
   if (next.result) return next;
-  if (next.phase === 'debt') return next;
+  if (next.phase === 'debt') return leaveDebtPhase(next);
   if (next.phase === 'buy' || next.phase === 'auction') return next;
   // if doubles and not jailed and not debt, player rolls again
   if (next.rolled && next.doubles > 0 && !next.jailed[next.turn]) {
@@ -953,14 +960,16 @@ function resolveDebt(s: LandgrabState, random: () => number): LandgrabState {
   const debt = next.debt;
   if (!debt) return next;
   const { debtor, creditor, amount } = debt;
-  if (next.bankrupt.includes(debtor)) return { ...next, debt: null };
+  if (next.bankrupt.includes(debtor)) return leaveDebtPhase({ ...next, debt: null });
   if ((next.cash[debtor] ?? 0) >= amount) {
     next = giveCash(next, debtor, creditor === 'bank' ? 'bank' : creditor, amount);
     next = { ...next, debt: null };
     next = logMsg(next, `${debtor} pays debt`);
     // resume: if debtor was jailed awaiting fine roll, they should move after paying
     if (next.jailed[debtor] && next.dice) {
-      next = { ...next, jailed: { ...next.jailed, [debtor]: false }, jailTurns: { ...next.jailTurns, [debtor]: 0 } };
+      // The stored dice are never doubles (doubles escape Tide Lock inline),
+      // so no extra roll is owed here.
+      next = { ...next, jailed: { ...next.jailed, [debtor]: false }, jailTurns: { ...next.jailTurns, [debtor]: 0 }, doubles: 0 };
       const d = next.dice;
       if (d) next = moveSeat(next, debtor, d[0] + d[1], true, random);
       next = afterMoveResolution(next);
@@ -986,7 +995,7 @@ function resolveDebt(s: LandgrabState, random: () => number): LandgrabState {
     next = { ...next, debt: null, phase: 'build', turn: debtor };
     next = endTurn(next);
   } else {
-    next = { ...next, debt: null };
+    next = leaveDebtPhase({ ...next, debt: null });
   }
   return next;
 }
