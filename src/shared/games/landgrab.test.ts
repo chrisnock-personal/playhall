@@ -275,3 +275,51 @@ test('the start seat being bankrupt in the middle of a round does not add or ski
   s = endTurn(s); assert.equal(s.turn, 'rose'); assert.equal(s.round, 3);
   s = endTurn(s); assert.equal(s.turn, 'teal'); assert.equal(s.round, 4);
 });
+
+// Debt-phase stalls (#143). Paying off a debt must leave the debt phase; a
+// state in phase 'debt' with no debt refuses every action, even the timeout
+// fallback, and the game never moves again.
+test('debt: paying the Tide Lock fine by selling resumes the turn, not a stall', () => {
+  let s = setup();
+  s = {
+    ...s,
+    phase: 'roll', turn: 'amber', rolled: false,
+    pos: { ...s.pos, amber: 8 }, jailed: { ...s.jailed, amber: true }, jailTurns: { ...s.jailTurns, amber: 2 },
+    doubles: 1, // stale from the roll that landed amber in Tide Lock
+    cash: { ...s.cash, amber: 40 },
+    owned: { 5: { owner: 'amber', mortgaged: false, build: 1 } },
+  };
+  // dice 3 + 5: third turn in Tide Lock, so the 50 fine is due and unaffordable.
+  s = ok(landgrab.act(s, 'amber', { type: 'roll' }, 0, ctx(['amber', 'teal'], seq(2/6, 4/6))));
+  assert.equal(s.phase, 'debt');
+  assert.equal(s.debt?.debtor, 'amber');
+  assert.equal(s.debt?.amount, 50);
+  assert.ok(s.jailed.amber, 'still locked in until the fine is paid');
+  // Selling the Dockside cottage raises cash to 65: the fine is paid and the
+  // stored dice move amber. Before #143 this left phase 'debt' with no debt.
+  s = ok(landgrab.act(s, 'amber', { type: 'sell', space: 5 }, 0, ctx(['amber', 'teal'], seq(2/6, 4/6))));
+  assert.ok(!(s.phase === 'debt' && s.debt == null), 'must not sit in the debt phase with no debt');
+  assert.equal(s.phase, 'build');
+  assert.equal(s.debt, null);
+  assert.equal(s.jailed.amber, false);
+  assert.equal(s.pos.amber, 16); // Tide Lock + 8 = Safe Mooring
+  assert.equal(s.cash.amber, 40 + 25 - 50);
+  assert.equal(s.doubles, 0, 'the stored dice were not doubles, so no extra roll');
+  // The game carries on: amber can end the turn.
+  s = ok(landgrab.act(s, 'amber', { type: 'end-turn' }, 0, ctx()));
+  assert.equal(s.turn, 'teal');
+  assert.equal(s.phase, 'roll');
+});
+
+test('debt: clearing a debt never leaves the debt phase behind', () => {
+  // Defensive path: a debt whose debtor is already bankrupt is dropped, and
+  // the turn holder gets a playable phase back instead of a dead one.
+  let s = setup();
+  s = {
+    ...s, phase: 'debt', turn: 'amber', rolled: true, bankrupt: ['amber'],
+    debt: { debtor: 'amber', creditor: 'bank', amount: 50, reason: 'test' },
+  };
+  s = __test.resolveDebt(s, () => 0.5) as LandgrabState;
+  assert.equal(s.debt, null);
+  assert.ok(!(s.phase === 'debt' && s.debt == null), 'no debt phase without a debt');
+});
