@@ -48,6 +48,8 @@ async function main(): Promise<void> {
   console.log(`[playhall] voice and video: ${media ? `LiveKit at ${media.url}` : 'off (LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET not set)'}`);
   const sockets = new RoomSockets(auth, () => rooms, media);
   const mediaSync = media ? new MediaSync(media) : null;
+  // A password change signs out every session (#146), open sockets included.
+  auth.onSessionsRevoked = (userId) => sockets.closeUser(userId, 'Your password was changed: sign in again');
   rooms = new RoomManager(db, (room) => { sockets.changed(room); mediaSync?.changed(room); }, (room, userId, reason) => sockets.kick(room, userId, reason));
 
   // The admin page shows and replaces the certificate; the HTTPS server is
