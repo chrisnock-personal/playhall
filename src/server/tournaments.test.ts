@@ -222,7 +222,9 @@ test('Spades pair entries sit as partners and a team win goes to the entry', asy
   const { ts, rooms, finish } = fakes();
   const t = await ts.create(me('org'), { name: 'Pairs', gameId: 'spades', format: 'swiss', rounds: 1, teamSize: 2, tableSize: 4, placePoints: [3, 2] });
   await ts.enter(me('a'), t, true, me('a2'));
+  await ts.enter(me('a2'), t, true, me('a'));   // a2 accepts (#147)
   await ts.enter(me('b'), t, true, me('b2'));
+  await ts.enter(me('b2'), t, true, me('b'));
   await assert.rejects(ts.enter(me('c'), t, true), /partner/);
   assert.equal(t.players.length, 2, 'two entries, four accounts');
   await ts.start(me('org'), t, () => 0.5);
@@ -293,4 +295,45 @@ test('POST /award still accepts a table result with a winner (#89)', async () =>
     const view = (await res.json() as { tournament: { rounds: { result: string | null }[][] } }).tournament;
     assert.equal(view.rounds[0][0].result, 'table');
   } finally { close(); }
+});
+
+test('a pair is entered only once the partner accepts (GH #147)', async () => {
+  const { ts, rooms } = fakes();
+  const t = await ts.create(me('org'), { name: 'Pairs', gameId: 'spades', format: 'swiss', rounds: 1, teamSize: 2, tableSize: 4, placePoints: [3, 2] });
+
+  assert.equal(await ts.enter(me('a'), t, true, me('a2')), 'invited');
+  assert.equal(t.players.length, 0, 'naming a partner doesn’t enter them');
+  assert.deepEqual(ts.view(t).invites, [{ from: me('a'), to: me('a2') }]);
+  assert.equal(ts.summaries('a2')[0].invited, true, 'the partner is told');
+  assert.equal(ts.summaries('a2')[0].entered, false);
+
+  await ts.decline(me('a2'), t, 'a');
+  assert.deepEqual(ts.view(t).invites, [], 'the partner can say no');
+  assert.equal(t.players.length, 0);
+
+  await ts.enter(me('a'), t, true, me('a2'));
+  assert.equal(await ts.enter(me('a2'), t, true, me('a')), 'entered', 'accepting enters the pair');
+  assert.deepEqual(t.players, [{ ...me('a'), members: [me('a'), me('a2')] }]);
+  assert.deepEqual(ts.view(t).invites, []);
+  await assert.rejects(ts.enter(me('c'), t, true, me('a2')), /already entered/, 'can’t name someone who’s already in');
+
+  // Only one invite out at a time, and withdrawing takes it back.
+  await ts.enter(me('d'), t, true, me('e'));
+  await ts.enter(me('d'), t, true, me('f'));
+  assert.deepEqual(ts.view(t).invites.map((i) => i.to.id), ['f']);
+  await ts.enter(me('d'), t, false);
+  assert.deepEqual(ts.view(t).invites, []);
+
+  // An invite nobody accepted never gets anyone seated.
+  await ts.enter(me('b'), t, true, me('b2'));
+  await ts.enter(me('b2'), t, true, me('b'));
+  await ts.enter(me('x'), t, true, me('victim'));
+  await ts.start(me('org'), t, () => 0.5);
+  assert.equal(t.players.length, 2);
+  const seated = rooms.flatMap((r) => Object.values(r.seated).map((p) => p.id));
+  assert.deepEqual(seated.sort(), ['a', 'a2', 'b', 'b2']);
+  assert.ok(!seated.includes('victim'));
+  // Swiss still takes late pairs in round 1 (#60), and still only if the partner accepts.
+  assert.deepEqual(ts.view(t).invites.map((i) => i.to.id), ['victim']);
+  assert.equal(t.players.length, 2);
 });

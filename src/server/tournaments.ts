@@ -16,10 +16,12 @@ import { progressionBlock } from './progression';
 import {
   DEFAULT_PAIR_POINTS, DEFAULT_PLACE_POINTS, FORMATS, entryMembers, entryName, entrantsOf, finished, inEntry,
   pairRound, standings, suggestedSwissRounds, winnerOf,
-  type Format, type Match, type PlayerTournament, type Round, type TPlayer, type TournamentConfig, type TournamentSummary, type TournamentView,
+  type Format, type PairInvite, type Match, type PlayerTournament, type Round, type TPlayer, type TournamentConfig, type TournamentSummary, type TournamentView,
 } from '../shared/tournament';
 
 export const MAX_PLAYERS = 64;
+/** Pair invites waiting at once in one tournament (#147): one per person sending. */
+const MAX_INVITES = 4 * MAX_PLAYERS;
 const SWEEP_MS = 30_000;
 const GRACE_CHOICES = [5, 10, 15, 30];
 
@@ -40,6 +42,8 @@ interface T {
   deadlines: Record<string, number>;
   /** Players the organiser withdrew (#60): they lose their remaining matches. */
   withdrawn: string[];
+  /** Pair entries waiting for the partner to accept (#147). */
+  invites: PairInvite[];
   createdAt: string;
 }
 
@@ -113,7 +117,7 @@ export class Tournaments {
         config: { ...cfg, tableSize: cfg.tableSize ?? 2, placePoints: cfg.placePoints ?? DEFAULT_PAIR_POINTS, teamSize: cfg.teamSize ?? 1 },
         status: r.status,
         players: r.data.players ?? [], seeds: r.data.seeds ?? [], rounds: r.data.rounds ?? [], deadlines: r.data.deadlines ?? {},
-        withdrawn: r.data.withdrawn ?? [], createdAt: new Date(r.created_at).toISOString(),
+        withdrawn: r.data.withdrawn ?? [], invites: r.data.invites ?? [], createdAt: new Date(r.created_at).toISOString(),
       });
     }
   }
@@ -122,7 +126,7 @@ export class Tournaments {
 
   private async save(t: T): Promise<void> {
     await this.db.query('UPDATE tournaments SET status = $2, data = $3, updated_at = now() WHERE id = $1',
-      [t.id, t.status, JSON.stringify({ players: t.players, seeds: t.seeds, rounds: t.rounds, deadlines: t.deadlines, withdrawn: t.withdrawn })]);
+      [t.id, t.status, JSON.stringify({ players: t.players, seeds: t.seeds, rounds: t.rounds, deadlines: t.deadlines, withdrawn: t.withdrawn, invites: t.invites })]);
   }
 
   async create(user: TPlayer, input: Record<string, unknown>): Promise<T> {
@@ -134,7 +138,7 @@ export class Tournaments {
         const { rows } = await this.db.query<{ id: string; created_at: Date }>(
           `INSERT INTO tournaments (code, name, game_id, organiser_id, organiser, config) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, created_at`,
           [code, c.name, c.gameId, user.id, user.name, JSON.stringify(c.config)]);
-        const t: T = { id: rows[0].id, code, name: c.name, gameId: c.gameId, organiser: user, config: c.config, status: 'signup', players: [], seeds: [], rounds: [], deadlines: {}, withdrawn: [], createdAt: new Date(rows[0].created_at).toISOString() };
+        const t: T = { id: rows[0].id, code, name: c.name, gameId: c.gameId, organiser: user, config: c.config, status: 'signup', players: [], seeds: [], rounds: [], deadlines: {}, withdrawn: [], invites: [], createdAt: new Date(rows[0].created_at).toISOString() };
         this.all.set(code, t);
         await this.save(t);
         return t;
@@ -165,7 +169,15 @@ export class Tournaments {
     return rows[0] ? { id: rows[0].id, name: rows[0].display_name } : null;
   }
 
-  async enter(user: TPlayer, t: T, on: boolean, partner?: TPlayer): Promise<void> {
+  /** Entries are open: before the start, or Swiss before round 2 (#60). */
+  private takesEntries(t: T): boolean {
+    return t.status === 'signup' || (t.status === 'running' && t.config.format === 'swiss' && t.rounds.length === 1);
+  }
+
+  /** Enter, or withdraw (on = false). A pair entry (#147) needs the partner to
+   *  agree: the first person's request is an invite ('invited'), and the pair
+   *  is entered when the partner enters naming them back ('entered'). */
+  async enter(user: TPlayer, t: T, on: boolean, partner?: TPlayer): Promise<'entered' | 'invited' | 'withdrawn'> {
     // Swiss takes late entries before round 2 (#60): they start on no points.
     const late = t.status === 'running' && t.config.format === 'swiss' && t.rounds.length === 1;
     if (t.status !== 'signup' && !(late && on)) throw new Error('Entries are closed: the tournament has started');
@@ -175,12 +187,43 @@ export class Tournaments {
     if (on && team && (!partner?.id || !partner.name || partner.id === user.id)) throw new Error('Pick a partner to enter with');
     if (on && partner && progressionBlock(partner.id, t.gameId)) throw new Error(`${partner.name} can’t play that game yet`);
     if (on) {
-      if (t.players.some((p) => inEntry(p, user.id) || (partner && inEntry(p, partner.id)))) return;
+      if (t.players.some((p) => inEntry(p, user.id))) return 'entered';
+      if (team && t.players.some((p) => inEntry(p, partner!.id))) throw new Error(`${partner!.name} has already entered with someone`);
       if (t.players.length >= MAX_PLAYERS) throw new Error(`The tournament is full (${MAX_PLAYERS} entries)`);
-      t.players.push(team ? { ...user, members: [user, partner!] } : user);
-      if (late) t.seeds.push(user.id);
-    } else t.players = t.players.filter((p) => !inEntry(p, user.id));
+      if (team) {
+        // The partner asked first: this is them accepting, so enter the pair
+        // under the person who asked.
+        const asked = t.invites.find((i) => i.from.id === partner!.id && i.to.id === user.id);
+        if (!asked) {
+          // Otherwise ask the partner; only one invite out per person.
+          t.invites = t.invites.filter((i) => i.from.id !== user.id);
+          if (t.invites.length >= MAX_INVITES) throw new Error('Too many invites are waiting: try again later');
+          t.invites.push({ from: user, to: partner! });
+          await this.save(t);
+          return 'invited';
+        }
+        const pair = [asked.from, user];
+        t.invites = t.invites.filter((i) => !pair.some((p) => i.from.id === p.id || i.to.id === p.id));
+        t.players.push({ ...asked.from, members: pair });
+        if (late) t.seeds.push(asked.from.id);
+      } else {
+        t.players.push(user);
+        if (late) t.seeds.push(user.id);
+      }
+    } else {
+      t.players = t.players.filter((p) => !inEntry(p, user.id));
+      // Withdrawing also takes back an invite you sent.
+      t.invites = t.invites.filter((i) => i.from.id !== user.id);
+    }
     await this.save(t);
+    return on ? 'entered' : 'withdrawn';
+  }
+
+  /** Turn down an invite to enter as someone's partner (#147). */
+  async decline(user: TPlayer, t: T, fromId: string): Promise<void> {
+    const before = t.invites.length;
+    t.invites = t.invites.filter((i) => !(i.to.id === user.id && i.from.id === fromId));
+    if (t.invites.length !== before) await this.save(t);
   }
 
   async start(user: TPlayer, t: T, random: () => number = Math.random): Promise<void> {
@@ -423,7 +466,7 @@ export class Tournaments {
     return {
       code: t.code, name: t.name, gameId: t.gameId, gameName: game?.name ?? t.gameId, organiser: t.organiser, config: t.config, status: t.status,
       players: t.players, rounds: t.rounds.map((r) => r.map((m) => ({ ...m, deadline: m.room && !m.result ? t.deadlines[m.room] ?? null : null }))),
-      withdrawn: t.withdrawn, standings: tbl, winner, createdAt: t.createdAt,
+      withdrawn: t.withdrawn, invites: this.takesEntries(t) ? t.invites : [], standings: tbl, winner, createdAt: t.createdAt,
     };
   }
 
@@ -443,7 +486,7 @@ export class Tournaments {
 
   summaries(userId: string): TournamentSummary[] {
     return [...this.all.values()]
-      .filter((t) => t.config.open || t.organiser.id === userId || t.players.some((p) => inEntry(p, userId)))
+      .filter((t) => t.config.open || t.organiser.id === userId || t.players.some((p) => inEntry(p, userId)) || t.invites.some((i) => i.to.id === userId))
       .sort((x, y) => (x.status === 'done' ? 1 : 0) - (y.status === 'done' ? 1 : 0) || y.createdAt.localeCompare(x.createdAt))
       .slice(0, 50)
       .map((t) => {
@@ -452,6 +495,7 @@ export class Tournaments {
         return {
           code: t.code, name: t.name, gameName: GAMES[t.gameId]?.name ?? t.gameId, format: t.config.format, status: t.status, players: t.players.length,
           organiser: t.organiser.name, open: t.config.open, entered: t.players.some((p) => inEntry(p, userId)), myRoom: mine?.room ?? null,
+          invited: this.takesEntries(t) && t.invites.some((i) => i.to.id === userId),
         };
       });
   }
@@ -498,9 +542,14 @@ export function tournamentRoutes(opts: { auth: Auth; tournaments: Tournaments })
       const id = typeof req.body?.partnerId === 'string' ? req.body.partnerId : '';
       const partner = id ? await tournaments.partner(id) : null;
       if (id && !partner) throw new Error('No such partner account');
-      await tournaments.enter(who(req), t, req.body?.entered !== false, partner ?? undefined);
-      res.json({ tournament: tournaments.view(t) });
+      const outcome = await tournaments.enter(who(req), t, req.body?.entered !== false, partner ?? undefined);
+      res.json({ tournament: tournaments.view(t), outcome });
     } catch (err) { fail(res, err); }
+  });
+  r.post('/tournaments/:code/decline', auth.requireUser, async (req, res) => {
+    const t = tournaments.get(String(req.params.code));
+    if (!t) { res.status(404).json({ error: 'No such tournament' }); return; }
+    try { await tournaments.decline(who(req), t, String(req.body?.from ?? '')); res.json({ tournament: tournaments.view(t) }); } catch (err) { fail(res, err); }
   });
   r.post('/tournaments/:code/start', auth.requireUser, async (req, res) => {
     const t = tournaments.get(String(req.params.code));

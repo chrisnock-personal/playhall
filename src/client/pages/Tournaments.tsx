@@ -50,7 +50,7 @@ function TournamentList({ session }: { session: Session }) {
               <a key={t.code} href={`#/tournaments/${t.code}`} className={`card tn-card${t.myRoom ? ' ready' : ''}`}>
                 <div className="tn-card-head"><strong>{t.name}</strong><span className={`pill ${t.status}`}>{STATUS[t.status]}</span></div>
                 <span className="muted">{t.gameName} · {FORMATS[t.format]} · {t.players} {t.players === 1 ? 'entry' : 'entries'} · run by {t.organiser}{!t.open ? ' · invite only' : ''}</span>
-                {t.myRoom ? <span className="tn-ready">Your game is ready</span> : t.entered ? <span className="muted small">You’re in</span> : null}
+                {t.myRoom ? <span className="tn-ready">Your game is ready</span> : t.entered ? <span className="muted small">You’re in</span> : t.invited ? <span className="tn-ready">You’re invited to enter as a partner</span> : null}
               </a>
             ))}
           </div>
@@ -180,7 +180,7 @@ function TeamEntry({ token, onEnter }: { token: string; onEnter(p: Partner): voi
         {results.map((p) => <button key={p.id} type="button" className={`btn tiny${chosen?.id === p.id ? ' primary' : ''}`} onClick={() => setChosen(p)}>{p.name}</button>)}
         {query.trim().length >= 2 && !results.length && <span className="muted small">No accounts found.</span>}
       </div>
-      <button className="btn small primary" disabled={!chosen} onClick={() => chosen && onEnter(chosen)}>Enter as a pair</button>
+      <button className="btn small primary" disabled={!chosen} onClick={() => chosen && onEnter(chosen)}>Ask them to enter with you</button>
     </div>
   );
 }
@@ -215,6 +215,9 @@ function TournamentDetail({ session, code }: { session: Session; code: string })
   const name = (id: string | null) => { const p = entryOf(id); return p ? entryName(p) : '?'; };
   const mine = (id: string) => { const p = entryOf(id); return !!p && inEntry(p, me); };
   const entered = t.players.some((p) => inEntry(p, me));
+  // Pair entries (#147): invites to you, and the one you sent.
+  const invitesToMe = (t.invites ?? []).filter((i) => i.to.id === me);
+  const myInvite = (t.invites ?? []).find((i) => i.from.id === me);
   const teamSize = t.config.teamSize ?? 1;
   const teams = teamSize === 2;
   const isTable = (m: TournamentView['rounds'][number][number]) => (m.table?.length ?? 0) > 2;
@@ -246,6 +249,23 @@ function TournamentDetail({ session, code }: { session: Session; code: string })
         </a>
       )}
 
+      {!entered && !session.user.guest && (invitesToMe.length > 0 || myInvite) && (
+        <section className="card tn-invites">
+          {invitesToMe.map((i) => (
+            <div key={i.from.id} className="row">
+              <span><strong>{i.from.name}</strong> asked you to enter as their partner.</span>
+              <button className="btn small primary" onClick={() => post('entry', { entered: true, partnerId: i.from.id })}>Accept</button>
+              <button className="btn small" onClick={() => post('decline', { from: i.from.id })}>Decline</button>
+            </div>
+          ))}
+          {myInvite && (
+            <div className="row">
+              <span className="muted">Waiting for <strong>{myInvite.to.name}</strong> to accept: you’re entered once they do.</span>
+              <button className="btn small" onClick={() => post('entry', { entered: false })}>Cancel the invite</button>
+            </div>
+          )}
+        </section>
+      )}
       {t.status === 'running' && t.config.format === 'swiss' && t.rounds.length === 1 && !entered && !session.user.guest && (
         <section className="card"><p>Late entries are open until round 2: you’d start on no points.</p>
           {teams ? <TeamEntry token={session.token} onEnter={(p) => post('entry', { entered: true, partnerId: p.id })} />
