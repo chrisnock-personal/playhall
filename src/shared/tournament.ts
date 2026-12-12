@@ -17,6 +17,8 @@ export interface TPlayer { id: string; name: string; members?: TPlayer[] }
 export const entryMembers = (p: TPlayer): TPlayer[] => p.members?.length ? p.members : [p];
 export const entryName = (p: TPlayer): string => entryMembers(p).map((m) => m.name).join(' & ');
 export const inEntry = (p: TPlayer, userId: string): boolean => entryMembers(p).some((m) => m.id === userId);
+/** A pair entry waiting for the partner to accept (#147). */
+export interface PairInvite { from: TPlayer; to: TPlayer }
 
 export interface Match {
   a: string;
@@ -274,6 +276,8 @@ export interface TournamentView {
   status: 'signup' | 'running' | 'done';
   players: TPlayer[];
   withdrawn: string[];
+  /** Pair entries waiting for the partner to accept (#147), while entries are open. */
+  invites: PairInvite[];
   rounds: (Match & { deadline: number | null })[][];
   standings: Standing[];
   winner: TPlayer | null;
@@ -283,6 +287,8 @@ export interface TournamentView {
 export interface TournamentSummary {
   code: string; name: string; gameName: string; format: Format; status: TournamentView['status'];
   players: number; organiser: string; open: boolean; entered: boolean;
+  /** Someone asked you to enter as their partner (#147). */
+  invited: boolean;
   /** Your game that's ready now, if any. */
   myRoom: string | null;
 }
