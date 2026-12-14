@@ -3,7 +3,7 @@ import { TournamentsPage } from './pages/Tournaments';
 import { useCallback, useEffect, useState } from 'react';
 import { ChangePassword } from './ChangePassword';
 import { Settings } from './pages/Settings';
-import { loadSession, saveSession, type Session } from './api';
+import { loadSession, refreshSession, saveSession, type Session } from './api';
 import { SignIn } from './pages/SignIn';
 import { Lobby } from './pages/Lobby';
 import { RoomPage } from './room/RoomPage';
@@ -12,7 +12,6 @@ import { PlayerStats } from './pages/PlayerStats';
 import { Replay } from './pages/Replay';
 import { Admin } from './pages/Admin';
 import { CameraPage } from './camera/CameraPage';
-import { api } from './api';
 
 // Routes live in the #hash: #/ is the lobby, #/r/CODE a room, #/leaderboard,
 // #/stats (your own), #/players/ID, #/settings (yours) and #/admin (the
@@ -43,15 +42,15 @@ export function App() {
   const token = session?.token;
   useEffect(() => {
     if (!token) return;
-    api<{ user: Session['user'] }>('/auth/me', { token }).then(({ user }) => {
+    void refreshSession(token, (user) => {
       setSession((s) => {
         if (!s || s.token !== token || JSON.stringify(s.user) === JSON.stringify(user)) return s;
         const next = { ...s, user };
         saveSession(next);
         return next;
       });
-    }).catch(() => {});
-  }, [token]);
+    }, signOut);
+  }, [token, signOut]);
 
   useTournamentAlerts(session?.token, !!session?.user.guest);
 

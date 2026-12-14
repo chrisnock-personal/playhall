@@ -44,6 +44,21 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   return data as T;
 }
 
+/** Refresh the signed-in user, dropping the local session if the server revoked it. */
+export async function refreshSession(
+  token: string,
+  onUser: (user: Session['user']) => void,
+  onRevoked: () => void,
+): Promise<void> {
+  try {
+    const { user } = await api<{ user: Session['user'] }>('/auth/me', { token });
+    onUser(user);
+  } catch (error) {
+    // A network or server error may be temporary; only a 401 ends the session.
+    if (error instanceof ApiError && error.status === 401) onRevoked();
+  }
+}
+
 /** The pass that opens a private room, kept per room on this device. */
 export function readRoomPass(code: string): string | null {
   try { return localStorage.getItem(`playhall.pass.${code}`); } catch { return null; }

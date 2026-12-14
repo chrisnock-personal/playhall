@@ -31,6 +31,13 @@ export class Auth {
   private suspended = new Map<string, string>();
   /** Accounts that must choose a new password first (the default admin). */
   private mustChange = new Set<string>();
+  /** Each account's session version (#146), only for accounts above 0. A
+   *  session token carries the version it was signed with; changing the
+   *  password raises it, so every older token stops working. */
+  private tokenVersions = new Map<string, number>();
+  /** Called after an account's sessions were revoked, to close its open
+   *  sockets too (set in index.ts). */
+  onSessionsRevoked: ((userId: string) => void) | null = null;
 
   constructor(private db: Db, private secret: string, adminUsernames: string[] = []) {
     this.envAdmins = new Set(adminUsernames.map((u) => u.trim().toLowerCase()).filter(Boolean));
@@ -51,6 +58,18 @@ export class Auth {
     this.mustChange = new Set(mc.map((r) => r.id));
     const { rows: su } = await this.db.query<{ id: string; suspended_reason: string }>(`SELECT id, suspended_reason FROM users WHERE suspended_reason IS NOT NULL`);
     this.suspended = new Map(su.map((r) => [r.id, r.suspended_reason]));
+    const { rows: tv } = await this.db.query<{ id: string; token_version: number }>(`SELECT id, token_version FROM users WHERE token_version > 0`);
+    this.tokenVersions = new Map(tv.map((r) => [r.id, r.token_version]));
+  }
+
+  /** Sign out every session of an account (#146): raise its version in the
+   *  database and the cache and close its sockets. Tokens signed afterwards
+   *  carry the new version. */
+  async revokeSessions(userId: string): Promise<void> {
+    const { rows } = await this.db.query<{ token_version: number }>(
+      'UPDATE users SET token_version = token_version + 1 WHERE id = $1 RETURNING token_version', [userId]);
+    this.tokenVersions.set(userId, rows[0]?.token_version ?? (this.tokenVersions.get(userId) ?? 0) + 1);
+    this.onSessionsRevoked?.(userId);
   }
 
   /** Why an account is suspended, or null. */
@@ -97,7 +116,8 @@ export class Auth {
   }
 
   sign(user: SessionUser): string {
-    return jwt.sign({ name: user.name, guest: user.guest }, this.secret, {
+    const tv = this.tokenVersions.get(user.id);
+    return jwt.sign({ name: user.name, guest: user.guest, ...(tv ? { tv } : {}) }, this.secret, {
       subject: user.id,
       expiresIn: user.guest ? GUEST_TTL : ACCOUNT_TTL,
     });
@@ -106,10 +126,12 @@ export class Auth {
   verify(token: string | null | undefined): SessionUser | null {
     if (!token) return null;
     try {
-      const p = jwt.verify(token, this.secret) as jwt.JwtPayload & { name: string; guest: boolean; scope?: string };
+      const p = jwt.verify(token, this.secret) as jwt.JwtPayload & { name: string; guest: boolean; scope?: string; tv?: number };
       if (!p.sub || typeof p.name !== 'string' || p.scope) return null;
       // A suspended account's sessions stop working at once.
       if (this.suspended.has(p.sub)) return null;
+      // So does every session signed before the password was changed (#146).
+      if ((p.tv ?? 0) !== (this.tokenVersions.get(p.sub) ?? 0)) return null;
       return { id: p.sub, name: p.name, guest: !!p.guest, admin: !p.guest && this.admins.has(p.sub), ...(this.mustChange.has(p.sub) ? { mustChangePassword: true } : {}) };
     } catch {
       return null;
@@ -234,6 +256,9 @@ export class Auth {
       if (next === current || next.toLowerCase() === rows[0].username.toLowerCase()) { res.status(400).json({ error: 'Choose a password that isn’t your old one or your username' }); return; }
       await this.db.query('UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2', [await bcrypt.hash(next, 11), me.id]);
       this.mustChange.delete(me.id);
+      // Sign out every other session, including a stolen token (#146); this
+      // device gets a fresh token below.
+      await this.revokeSessions(me.id);
       const user = { id: me.id, name: me.name, guest: false, admin: this.admins.has(me.id) };
       res.json({ token: this.sign(user), user });
     });
