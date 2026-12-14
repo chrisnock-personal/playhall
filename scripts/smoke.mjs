@@ -91,7 +91,9 @@ const standings = await a.until((s) => s.lastResult, 'standings in the room');
 assert.equal(standings.lastResult.counted, true);
 assert.deepEqual(standings.lastResult.players.map((x) => [x.name, x.points]), [['Smoke Host', 0], ['Alex', 3]]);
 assert.deepEqual(standings.lastResult.headToHead, { w: 0, d: 0, l: 1 });
-const stats = await api(`/players/${alex.user.id}/stats?game=chess&period=all`, { token: host.token });
+// The smoke room is unlisted, so its games are private (#145) and left out
+// of other people's view of Alex's stats; Alex's own view still counts them.
+const stats = await api(`/players/${alex.user.id}/stats?game=chess&period=all`, { token: alex.token });
 assert.deepEqual(stats.totals, { played: 1, w: 1, d: 0, l: 0, points: 3 });
 assert.equal(stats.recent[0].reason, 'checkmate');
 const board = await api('/leaderboard?game=chess&period=week', { token: host.token });
