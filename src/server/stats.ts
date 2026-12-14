@@ -40,6 +40,12 @@ export function nameFilter(raw: unknown): string | null | undefined {
   return nameKey(raw) || undefined;
 }
 
+/** A room whose games are private (#145): it has a password, isn't listed
+ *  in the lobby, or is a practice room. */
+export function isPrivateRoom(rec: Pick<FinishedGame['rec'], 'passwordHash' | 'settings'>): boolean {
+  return !!rec.passwordHash || !rec.settings.listed || !!rec.settings.practice;
+}
+
 /** Store a finished game and its results; returns the standings to show in
  *  the room (null for a stopped game). */
 export async function recordGame(db: Db, g: FinishedGame, endedAt = new Date()): Promise<LastResult | null> {
@@ -51,10 +57,10 @@ export async function recordGame(db: Db, g: FinishedGame, endedAt = new Date()):
   try {
     await client.query('BEGIN');
     const { rows } = await client.query<{ id: string }>(
-      `INSERT INTO games (room_id, game_id, players, result, state, started_at, aborted, ended_at)
-       VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), $7, $8) RETURNING id`,
+      `INSERT INTO games (room_id, game_id, players, result, state, started_at, aborted, ended_at, private)
+       VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), $7, $8, $9) RETURNING id`,
       [g.rec.id, g.rec.gameId, JSON.stringify(g.players), JSON.stringify(g.result), JSON.stringify(g.state),
-        g.rec.game.startedAt, !!g.result.aborted, endedAt]);
+        g.rec.game.startedAt, !!g.result.aborted, endedAt, isPrivateRoom(g.rec)]);
     gameRowId = rows[0].id;
     if (!g.result.aborted) {
       for (const [seat, holder] of seats) {
@@ -151,7 +157,9 @@ interface ResultRow {
   opponent_id: string | null; opponent: string | null; room: string; ended_at: Date;
 }
 
-export async function playerStats(db: Db, userId: string, game: string, period: Period): Promise<PlayerStatsResponse | null> {
+/** A player's stats. Someone else looking (viewerId) doesn't see games from
+ *  private rooms (#145): not their room names, opponents or replay ids. */
+export async function playerStats(db: Db, userId: string, game: string, period: Period, viewerId: string = userId): Promise<PlayerStatsResponse | null> {
   const { rows: users } = await db.query<{ id: string; display_name: string; kind: string; created_at: Date }>(
     'SELECT id, display_name, kind, created_at FROM users WHERE id = $1', [userId]);
   const user = users[0];
@@ -165,8 +173,9 @@ export async function playerStats(db: Db, userId: string, game: string, period: 
        LEFT JOIN games g ON g.id = r.game_row_id
        LEFT JOIN users ou ON ou.id = r.opponent_id
       WHERE r.user_id = $1 AND r.counted AND ($2 = 'all' OR r.game_id = $2) AND r.ended_at >= ${SINCE[period]}
+        AND ($3 OR NOT COALESCE(g.private, false))
       ORDER BY r.ended_at DESC`,
-    [userId, game]);
+    [userId, game, viewerId === userId]);
 
   const count = (list: ResultRow[]) => ({
     played: list.length,
@@ -238,12 +247,16 @@ function canReplay(gameId: string, state: unknown): boolean {
   return !game.keepsHistory || !!(state as { history?: unknown } | null)?.history;
 }
 
-/** A finished game, move by move, for its replay (games that keep their moves). */
-export async function replay(db: Db, id: string): Promise<import('../shared/protocol').ReplayResponse | null> {
-  const { rows } = await db.query<{ id: string; game_id: string; players: Record<string, { userId: string; name: string }>; result: { winner: string | null; reason: string }; state: unknown; ended_at: Date; room: string }>(
-    `SELECT g.id, g.game_id, g.players, g.result, g.state, g.ended_at, r.name AS room
+/** A finished game, move by move, for its replay (games that keep their moves).
+ *  A game from a private room (#145) is only for the people who were in it
+ *  (its players and the host) and admins: 'private' for anyone else. */
+export async function replay(db: Db, id: string, viewer: { id: string; admin?: boolean }): Promise<import('../shared/protocol').ReplayResponse | 'private' | null> {
+  const { rows } = await db.query<{ id: string; game_id: string; players: Record<string, { userId: string; name: string }>; result: { winner: string | null; reason: string }; state: unknown; ended_at: Date; room: string; private: boolean; host_id: string }>(
+    `SELECT g.id, g.game_id, g.players, g.result, g.state, g.ended_at, r.name AS room, g.private, r.host_id
        FROM games g JOIN rooms r ON r.id = g.room_id WHERE g.id = $1`, [id]);
   const row = rows[0];
+  if (row?.private && !viewer.admin && row.host_id !== viewer.id
+    && !Object.values(row.players ?? {}).some((p) => p?.userId === viewer.id)) return 'private';
   const game = row && GAMES[row.game_id];
   if (!row || !game?.replay || (row.state as { demo?: boolean })?.demo || !canReplay(row.game_id, row.state)) return null;
   return {

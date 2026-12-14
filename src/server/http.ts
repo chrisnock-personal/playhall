@@ -235,7 +235,7 @@ export function createApp(opts: { auth: Auth; rooms: RoomManager; sockets: RoomS
     const f = filters(req.query);
     const id = String(req.params.id);
     if (!f || !/^[0-9a-f-]{36}$/.test(id)) { res.status(400).json({ error: 'Unknown player, game or period' }); return; }
-    const stats = await playerStats(db, id, f.game, f.period);
+    const stats = await playerStats(db, id, f.game, f.period, req.user!.id);
     if (!stats) { res.status(404).json({ error: 'No such player' }); return; }
     res.json(stats);
   });
@@ -243,7 +243,8 @@ export function createApp(opts: { auth: Auth; rooms: RoomManager; sockets: RoomS
   app.get('/api/games/:id', auth.requireUser, async (req, res) => {
     const id = String(req.params.id);
     if (!/^\d+$/.test(id)) { res.status(400).json({ error: 'No such game' }); return; }
-    const r = await replay(db, id);
+    const r = await replay(db, id, req.user!);
+    if (r === 'private') { res.status(403).json({ error: 'This game was played in a private room: only the people in it can replay it' }); return; }
     if (!r) { res.status(404).json({ error: 'Only this game\u2019s result was kept, not its moves, so there\u2019s nothing to replay (the demo data\u2019s older games are like this)' }); return; }
     res.json(r);
   });
