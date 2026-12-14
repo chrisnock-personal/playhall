@@ -2,7 +2,7 @@
 // a stand-in database that records the queries.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardNameOf, nameFilter, recordGame } from './stats';
+import { boardNameOf, boardNames, nameFilter, recordGame } from './stats';
 import type { Db } from './db';
 import type { FinishedGame } from './rooms/room';
 import { DEFAULT_SETTINGS } from '../shared/protocol';
@@ -55,4 +55,13 @@ test('the leaderboard’s name filter', () => {
   assert.equal(nameFilter(' Catan'), 'catan');
   assert.equal(nameFilter(['a']), undefined);
   assert.equal(nameFilter('x'.repeat(300)), undefined);
+});
+
+test('leaderboard tabs leave out names typed in private rooms (GH #149)', async () => {
+  const { db, queries } = fakeDb();
+  await boardNames(db, 'cameratable');
+  const q = queries.find((x) => /FROM game_results/.test(x.sql))!;
+  assert.match(q.sql, /JOIN games g ON g\.id = r\.game_row_id/, 'each result is checked against its game');
+  assert.match(q.sql, /NOT COALESCE\(g\.private, false\)/, 'private-room results are left out');
+  assert.equal(q.params[0], 'cameratable');
 });
