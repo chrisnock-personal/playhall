@@ -142,9 +142,9 @@ hidden-role games (Ship2Shore's engine of rounds, votes and private actions
 suits more). Starting ideas are in the issue. One-page designs are written for
 three of them, still unbuilt and not yet paper-tested with bot scripts:
 
-- [Lighthouse Keepers](lighthouse-keepers.md): family, co-operative, 2-5 keepers.
+- [Gull Point Keepers](gull-point-keepers.md): family, co-operative, 2-5 keepers (formerly Lighthouse Keepers).
 - [The Night Train](night-train.md): hidden role, 5-10 players, closest to Ship2Shore's engine.
-- [Picnic Panic](picnic-panic.md): family, quick push-your-luck, 2-6 players.
+- [Bank the Basket](bank-the-basket.md): family, quick push-your-luck, 2-6 players (formerly Picnic Panic).
 
 ### More games
 
