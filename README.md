@@ -174,6 +174,11 @@ and restart. Only accounts that exist when the server starts become admins this
 way, so nobody can claim a listed name by registering it first; the server's
 log says which listed names don't exist yet.
 
+**One server instance.** Session token versions (`tokenVersions`) are cached in
+memory and assume one server instance, like the suspended-account cache. Do not
+run multiple app instances: a password change on one would not revoke tokens
+checked on another.
+
 To try it with data (eight players, six rooms and two months of games; prints
 the demo players' password):
 

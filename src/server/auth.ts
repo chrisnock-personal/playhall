@@ -64,10 +64,15 @@ export class Auth {
 
   /** Sign out every session of an account (#146): raise its version in the
    *  database and the cache and close its sockets. Tokens signed afterwards
-   *  carry the new version. */
-  async revokeSessions(userId: string): Promise<void> {
+   *  carry the new version. A password hash, when given, changes in the same
+   *  UPDATE so a failure cannot save it without revoking the old sessions. */
+  async revokeSessions(userId: string, passwordHash?: string): Promise<void> {
+    const changingPassword = passwordHash !== undefined;
     const { rows } = await this.db.query<{ token_version: number }>(
-      'UPDATE users SET token_version = token_version + 1 WHERE id = $1 RETURNING token_version', [userId]);
+      changingPassword
+        ? 'UPDATE users SET password_hash = $1, must_change_password = false, token_version = token_version + 1 WHERE id = $2 RETURNING token_version'
+        : 'UPDATE users SET token_version = token_version + 1 WHERE id = $1 RETURNING token_version',
+      changingPassword ? [passwordHash, userId] : [userId]);
     this.tokenVersions.set(userId, rows[0]?.token_version ?? (this.tokenVersions.get(userId) ?? 0) + 1);
     this.onSessionsRevoked?.(userId);
   }
@@ -254,11 +259,10 @@ export class Auth {
       if (!rows[0] || !(await bcrypt.compare(current, rows[0].password_hash))) { res.status(403).json({ error: 'Your current password isn’t right' }); return; }
       if (next.length < 8 || next.length > 200) { res.status(400).json({ error: 'Passwords need at least 8 characters' }); return; }
       if (next === current || next.toLowerCase() === rows[0].username.toLowerCase()) { res.status(400).json({ error: 'Choose a password that isn’t your old one or your username' }); return; }
-      await this.db.query('UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2', [await bcrypt.hash(next, 11), me.id]);
+      // Sign out every session, including a stolen token (#146); this device
+      // gets a fresh token below. The password and version change atomically.
+      await this.revokeSessions(me.id, await bcrypt.hash(next, 11));
       this.mustChange.delete(me.id);
-      // Sign out every other session, including a stolen token (#146); this
-      // device gets a fresh token below.
-      await this.revokeSessions(me.id);
       const user = { id: me.id, name: me.name, guest: false, admin: this.admins.has(me.id) };
       res.json({ token: this.sign(user), user });
     });

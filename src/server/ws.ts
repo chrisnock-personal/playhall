@@ -124,8 +124,8 @@ export class RoomSockets {
   }
 
   /** Disconnect someone from every room (their account was suspended). */
-  closeUser(userId: string, reason: string): void {
-    for (const set of this.conns.values()) for (const c of [...set]) if (c.user.id === userId) { set.delete(c); c.ws.close(4401, reason.slice(0, 120)); }
+  closeUser(userId: string, reason: string, code = 4401): void {
+    for (const set of this.conns.values()) for (const c of [...set]) if (c.user.id === userId) { set.delete(c); c.ws.close(code, reason.slice(0, 120)); }
   }
 
   /** Disconnect everyone from a room that has been closed. */

@@ -16,11 +16,16 @@ export interface RoomConn {
 // Close codes the server uses when reconnecting won't help.
 const FINAL: Record<number, string> = {
   4401: 'Your session has expired. Sign in again.',
+  4402: 'Your password was changed. Sign in again.',
   4404: 'There’s no room with that code.',
   4410: 'The host closed this room.',
   4411: 'An admin closed this room.',
   4409: 'The host removed you from this room.',
 };
+
+export function finalCloseReason(code: number): string | null {
+  return FINAL[code] ?? null;
+}
 
 export function useRoom(code: string, token: string, pass: string | null): RoomConn {
   const [snap, setSnap] = useState<RoomSnapshot | null>(null);
@@ -50,7 +55,8 @@ export function useRoom(code: string, token: string, pass: string | null): RoomC
       ws.onclose = (e) => {
         if (stopped) return;
         if (e.code === 4403) { setState('locked'); return; }
-        if (FINAL[e.code]) { setState('gone'); setGoneReason(FINAL[e.code]); return; }
+        const reason = finalCloseReason(e.code);
+        if (reason) { setState('gone'); setGoneReason(reason); return; }
         setState('reconnecting');
         timer = setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++));
       };
