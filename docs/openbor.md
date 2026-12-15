@@ -195,6 +195,10 @@ GStreamer plugins listed below.
   PulseAudio driver, `PULSE_SINK` set). The capture reads that sink's monitor
   (`playhall_openbor_<N>.monitor`), so it records the game, never the default
   input (usually the microphone). The sink is removed when the runner stops.
+  The sink is tagged with the runner's pid. A second runner on the same display
+  never removes a sink whose runner is still running: it refuses audio capture
+  instead. It removes a same-name sink only when that runner has stopped (or the
+  sink has no tag).
   SDL connects to the host's default sink by name and ignores `PULSE_SINK`, so
   the runner moves the engine's stream onto its sink, and keeps it there, while
   the runner runs. There is a brief moment at start before that move.
@@ -207,8 +211,11 @@ GStreamer plugins listed below.
   without it GStreamer warns about latency.
 - **Shutdown:** SIGINT, SIGTERM and SIGHUP stop the engine, the capture, Xvfb
   and the sink. So do the engine exiting, an uncaught error, and a failed
-  start. A SIGKILL of the runner itself is not handled, so its children can
-  survive it; the container boundary (podman) is what covers that.
+  start. A SIGKILL of the runner itself is not handled: its engine, Xvfb and
+  sink can keep running. Nothing covers that yet, because the spike runs
+  directly on the laptop, not in a container. Until a container is in place, kill
+  any leftover engine and Xvfb by hand after a SIGKILL. The next runner on that
+  display then removes the stopped runner's sink.
 - Checked locally, with the engine's sound on the monitor: 201 audio packets
   and 247 video packets in 4 s on the two ports. Opus packets are 20 ms each, so
   the packet count does not change with sound. The bytes do: with a test tone

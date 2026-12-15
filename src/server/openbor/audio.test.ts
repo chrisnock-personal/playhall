@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sinkNameFor, monitorOf, loadSinkCommand, unloadSinkCommand, parseModuleId, hasSource, parseSinkInputs, streamsToMove, staleSinkModules } from './audio';
+import { spawn, spawnSync } from 'node:child_process';
+import { sinkNameFor, monitorOf, loadSinkCommand, unloadSinkCommand, parseModuleId, hasSource, parseSinkInputs, streamsToMove, sinkModules, isProcessAlive, NullSink, type PactlRun } from './audio';
 
 test('each runner gets its own sink, named after its display, and its monitor', () => {
   assert.equal(sinkNameFor(':99'), 'playhall_openbor_99');
@@ -15,10 +16,15 @@ test('a display that is not :<number> is refused, so the sink name is always saf
   assert.throws(() => sinkNameFor(':99 extra'), /must look like :99/);
 });
 
-test('the null sink is loaded with pactl as an argument list, with its name', () => {
-  assert.deepEqual(loadSinkCommand('playhall_openbor_99'), {
+test('the null sink is loaded with pactl as an argument list, with its name and its owner', () => {
+  assert.deepEqual(loadSinkCommand('playhall_openbor_99', 4242), {
     file: 'pactl',
-    args: ['load-module', 'module-null-sink', 'sink_name=playhall_openbor_99', 'sink_properties=device.description=Playhall-OpenBOR'],
+    args: [
+      'load-module',
+      'module-null-sink',
+      'sink_name=playhall_openbor_99',
+      'sink_properties="device.description=Playhall-OpenBOR playhall.owner_pid=4242"',
+    ],
   });
 });
 
@@ -73,13 +79,93 @@ test('only the engine\'s streams that are not yet on the runner sink are moved',
   assert.deepEqual(streamsToMove(inputs, 1, '266188'), []);
 });
 
-test('a leftover null sink with the same name is found, other modules are not', () => {
+test('a same-name null sink is listed with the pid of the runner that loaded it', () => {
   const listing = [
-    '536870916\tmodule-null-sink\tsink_name=playhall_openbor_99 sink_properties=device.description=Playhall-OpenBOR',
-    '536870917\tmodule-null-sink\tsink_name=playhall_openbor_9\tsink_properties=x',
+    '536870916\tmodule-null-sink\tsink_name=playhall_openbor_99 sink_properties="device.description=Playhall-OpenBOR playhall.owner_pid=4242"',
+    '536870917\tmodule-null-sink\tsink_name=playhall_openbor_9 sink_properties="playhall.owner_pid=4243"',
     '536870918\tmodule-stream-restore\t',
     '536870919\tmodule-null-sink\tsink_name=playhall_openbor_99',
   ].join('\n');
-  assert.deepEqual(staleSinkModules(listing, 'playhall_openbor_99'), ['536870916', '536870919']);
-  assert.deepEqual(staleSinkModules('', 'playhall_openbor_99'), []);
+  assert.deepEqual(sinkModules(listing, 'playhall_openbor_99'), [
+    { id: '536870916', ownerPid: 4242 },
+    { id: '536870919', ownerPid: null },
+  ]);
+  assert.deepEqual(sinkModules('', 'playhall_openbor_99'), []);
+});
+
+test('a process is alive until it exits; EPERM counts as alive', () => {
+  assert.equal(isProcessAlive(process.pid), true);
+  const exited = spawnSync(process.execPath, ['-e', '']).pid as number;
+  assert.equal(isProcessAlive(exited), false);
+});
+
+// A fake pactl that keeps null-sink modules in memory, so the sink rules run
+// without a sound server. It records every call.
+function fakePactl() {
+  const modules = new Map<string, string>(); // module id -> its arguments
+  const calls: string[][] = [];
+  let next = 536870913;
+  const run: PactlRun = async (args) => {
+    calls.push(args);
+    if (args[0] === 'list' && args[2] === 'modules') {
+      return [...modules].map(([id, a]) => `${id}\tmodule-null-sink\t${a}`).join('\n');
+    }
+    if (args[0] === 'list' && args[2] === 'sources') {
+      return [...modules.values()]
+        .map((a) => `1\t${a.split(' ')[0].replace('sink_name=', '')}.monitor\tPipeWire`)
+        .join('\n');
+    }
+    if (args[0] === 'load-module') {
+      const id = String(next++);
+      modules.set(id, args.slice(2).join(' '));
+      return `${id}\n`;
+    }
+    if (args[0] === 'unload-module') {
+      modules.delete(args[1]);
+      return '';
+    }
+    throw new Error(`unexpected pactl call: ${args.join(' ')}`);
+  };
+  return { run, modules, calls };
+}
+
+test('a live runner\'s sink survives a second runner on the same display', async () => {
+  const pactl = fakePactl();
+  // Stands in for the first runner: a process that is still running.
+  const firstRunner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  try {
+    const first = new NullSink(':99', firstRunner.pid as number, pactl.run);
+    await first.load();
+    const [firstId] = [...pactl.modules.keys()];
+
+    // The second runner is this test process; it is on the same display, :99.
+    const second = new NullSink(':99', process.pid, pactl.run);
+    await assert.rejects(second.load(), /belongs to a runner that is still running/);
+
+    assert.deepEqual([...pactl.modules.keys()], [firstId], 'only the first runner\'s sink is loaded');
+    assert.equal(
+      pactl.calls.some((call) => call[0] === 'unload-module'),
+      false,
+      'nothing was unloaded, so the first runner\'s sink and its monitor stay',
+    );
+    assert.equal(second.monitor, 'playhall_openbor_99.monitor');
+    await second.stop();
+    assert.deepEqual([...pactl.modules.keys()], [firstId], 'refused runner stopping does not remove the first sink');
+  } finally {
+    firstRunner.kill();
+  }
+});
+
+test('a leftover sink whose runner has stopped is replaced by the next runner', async () => {
+  const pactl = fakePactl();
+  const stopped = spawnSync(process.execPath, ['-e', '']).pid as number;
+  const old = new NullSink(':99', stopped, pactl.run);
+  await old.load();
+  const [oldId] = [...pactl.modules.keys()];
+
+  const next = new NullSink(':99', process.pid, pactl.run);
+  await next.load();
+  assert.equal(pactl.modules.has(oldId), false, 'the stopped runner\'s sink was removed');
+  assert.equal(pactl.modules.size, 1, 'exactly one sink is loaded, the new one');
+  assert.match([...pactl.modules.values()][0], new RegExp(`playhall.owner_pid=${process.pid}`));
 });

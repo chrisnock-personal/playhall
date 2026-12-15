@@ -17,6 +17,16 @@ const ROUTE_INTERVAL_MS = 250;
 
 const DISPLAY = /^:\d+$/;
 const MODULE_ID = /^\d+$/;
+// The sink's properties carry the pid of the runner that loaded it.
+const OWNER_TAG = 'playhall.owner_pid';
+const OWNER = new RegExp(`${OWNER_TAG}=(\\d+)`);
+
+// Runs one pactl command and returns its stdout. Tests pass a fake in its place.
+export type PactlRun = (args: string[]) => Promise<string>;
+const runPactl: PactlRun = async (args) => {
+  const { stdout } = await execFileAsync('pactl', args, { timeout: PACTL_TIMEOUT_MS });
+  return stdout;
+};
 
 // One sink per runner, named after its X display so two runners never share one.
 export function sinkNameFor(display: string): string {
@@ -29,10 +39,15 @@ export function monitorOf(sink: string): string {
   return `${sink}.monitor`;
 }
 
-export function loadSinkCommand(sink: string): Command {
+export function loadSinkCommand(sink: string, ownerPid: number): Command {
   return {
     file: 'pactl',
-    args: ['load-module', 'module-null-sink', `sink_name=${sink}`, 'sink_properties=device.description=Playhall-OpenBOR'],
+    args: [
+      'load-module',
+      'module-null-sink',
+      `sink_name=${sink}`,
+      `sink_properties="device.description=Playhall-OpenBOR ${OWNER_TAG}=${ownerPid}"`,
+    ],
   };
 }
 
@@ -80,18 +95,34 @@ export function parseSinkInputs(listing: string): SinkInput[] {
   return inputs;
 }
 
-// Null-sink modules already loaded under this sink's name (from a run that was
-// killed before it could clean up). Two sinks with one name make routing pick
-// the wrong one, so they are removed before a new one is loaded.
-export function staleSinkModules(listing: string, sink: string): string[] {
-  const ids: string[] = [];
+export interface SinkModule {
+  id: string;
+  ownerPid: number | null; // null when the module was loaded without an owner tag
+}
+
+// Null-sink modules loaded under this sink's name, each with the pid of the runner
+// that loaded it. Two sinks with one name make routing pick the wrong one.
+export function sinkModules(listing: string, sink: string): SinkModule[] {
+  const found: SinkModule[] = [];
   for (const line of listing.split('\n')) {
     const [id = '', type = '', args = ''] = line.split('\t');
-    if (type === 'module-null-sink' && args.split(' ').includes(`sink_name=${sink}`) && MODULE_ID.test(id)) {
-      ids.push(id);
-    }
+    if (type !== 'module-null-sink' || !MODULE_ID.test(id)) continue;
+    if (!args.split(' ').includes(`sink_name=${sink}`)) continue;
+    const owner = OWNER.exec(args);
+    found.push({ id, ownerPid: owner ? Number(owner[1]) : null });
   }
-  return ids;
+  return found;
+}
+
+// Whether a process is still running. Signal 0 sends nothing; EPERM means the
+// process exists but belongs to someone else, so it still counts as alive.
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
 }
 
 // The streams of one process that are not yet on the given sink.
@@ -99,8 +130,9 @@ export function streamsToMove(inputs: SinkInput[], pid: number, sinkIndex: strin
   return inputs.filter((input) => input.pid === String(pid) && input.sink !== sinkIndex).map((input) => input.index);
 }
 
-// Creates and removes one runner's null sink. load() rejects when pactl fails
-// or the monitor doesn't show up; callers then refuse audio capture.
+// Creates and removes one runner's null sink. load() rejects when pactl fails,
+// the monitor doesn't show up, or another running runner already owns this
+// display's sink; callers then refuse audio capture.
 export class NullSink implements Stoppable {
   readonly name: string;
   readonly monitor: string;
@@ -108,22 +140,34 @@ export class NullSink implements Stoppable {
   private stopped = false;
   private closing = false;
 
-  constructor(display: string) {
+  constructor(
+    display: string,
+    private readonly ownerPid: number = process.pid,
+    private readonly pactl: PactlRun = runPactl,
+  ) {
     this.name = sinkNameFor(display);
     this.monitor = monitorOf(this.name);
   }
 
+  // The display's sink is named after the display, so a sink with this name is
+  // only ever loaded by a runner on that display. Two runners on one display
+  // can't both be up (Xvfb refuses the second), so the rule is:
+  //  - a same-name sink whose owner is still running is left alone and this
+  //    runner refuses to load a duplicate;
+  //  - a same-name sink whose owner has stopped (or was never tagged) is removed.
   async load(): Promise<void> {
-    const modules = await execFileAsync('pactl', ['list', 'short', 'modules'], { timeout: PACTL_TIMEOUT_MS });
-    for (const stale of staleSinkModules(modules.stdout, this.name)) {
-      const unload = unloadSinkCommand(stale);
-      await execFileAsync(unload.file, unload.args, { timeout: PACTL_TIMEOUT_MS });
+    const owners = sinkModules(await this.pactl(['list', 'short', 'modules']), this.name);
+    const live = owners.find((owner) => owner.ownerPid !== null && isProcessAlive(owner.ownerPid));
+    if (live) {
+      throw new Error(`The audio sink ${this.name} belongs to a runner that is still running (pid ${live.ownerPid}).`);
     }
-    const load = loadSinkCommand(this.name);
-    const { stdout } = await execFileAsync(load.file, load.args, { timeout: PACTL_TIMEOUT_MS });
-    this.moduleId = parseModuleId(stdout);
-    const list = await execFileAsync('pactl', ['list', 'short', 'sources'], { timeout: PACTL_TIMEOUT_MS });
-    if (!hasSource(list.stdout, this.monitor)) {
+    for (const stale of owners) {
+      const unload = unloadSinkCommand(stale.id);
+      await this.pactl(unload.args);
+    }
+    const load = loadSinkCommand(this.name, this.ownerPid);
+    this.moduleId = parseModuleId(await this.pactl(load.args));
+    if (!hasSource(await this.pactl(['list', 'short', 'sources']), this.monitor)) {
       await this.stop();
       throw new Error(`The audio sink ${this.name} did not appear.`);
     }
@@ -142,10 +186,9 @@ export class NullSink implements Stoppable {
     const sinkIndex = await this.indexOf();
     let total = 0;
     while (!this.closing) {
-      const { stdout } = await execFileAsync('pactl', ['list', 'sink-inputs'], { timeout: PACTL_TIMEOUT_MS });
-      const pending = streamsToMove(parseSinkInputs(stdout), pid, sinkIndex);
+      const pending = streamsToMove(parseSinkInputs(await this.pactl(['list', 'sink-inputs'])), pid, sinkIndex);
       for (const index of pending) {
-        await execFileAsync('pactl', ['move-sink-input', index, this.name], { timeout: PACTL_TIMEOUT_MS });
+        await this.pactl(['move-sink-input', index, this.name]);
         total++;
       }
       if (pending.length > 0) onMove?.(pending.length);
@@ -155,8 +198,7 @@ export class NullSink implements Stoppable {
   }
 
   private async indexOf(): Promise<string> {
-    const { stdout } = await execFileAsync('pactl', ['list', 'short', 'sinks'], { timeout: PACTL_TIMEOUT_MS });
-    const line = stdout.split('\n').find((row) => row.split('\t')[1] === this.name);
+    const line = (await this.pactl(['list', 'short', 'sinks'])).split('\n').find((row) => row.split('\t')[1] === this.name);
     if (!line) throw new Error(`The audio sink ${this.name} is not listed.`);
     return line.split('\t')[0];
   }
@@ -166,7 +208,7 @@ export class NullSink implements Stoppable {
     if (this.moduleId === null || this.stopped) return;
     this.stopped = true;
     const unload = unloadSinkCommand(this.moduleId);
-    await execFileAsync(unload.file, unload.args, { timeout: PACTL_TIMEOUT_MS });
+    await this.pactl(unload.args);
   }
 
   stopNow(): void {
