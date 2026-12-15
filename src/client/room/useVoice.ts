@@ -83,6 +83,9 @@ export interface Voice {
 
 export function useVoice(code: string, sessionToken: string): Voice {
   const room = useRef<Room | null>(null);
+  /** Bumped by every leave and every join: a join still running whose number
+   *  isn't current any more has been given up on and must touch nothing (#162). */
+  const joinGen = useRef(0);
   const viewRoom = useRef<Room | null>(null);
   const viewing = useRef<VoiceChannel | null>(null);
   const viewWanted = useRef<VoiceChannel | null>(null);
@@ -228,6 +231,7 @@ export function useVoice(code: string, sessionToken: string): Voice {
   /** Leave voice. `reopen`: then show the video you'd asked to see (the
    *  camera table's board) on its own; not when joining another channel. */
   const drop = useCallback((reopen: boolean) => {
+    joinGen.current++;
     const r = room.current;
     room.current = null;
     channelRef.current = null;
@@ -244,11 +248,18 @@ export function useVoice(code: string, sessionToken: string): Voice {
 
   const join = useCallback(async (ch: VoiceChannel) => {
     drop(false);
+    const gen = joinGen.current;
+    // Switching channel, leaving or closing the room while this join is still
+    // on its way makes it stale: it must not take over room.current, show an
+    // error, or leave() the newer join (#162).
+    const stale = () => joinGen.current !== gen;
     setState('joining'); setError(null); setChannel(ch);
+    let made: Room | null = null;
     try {
       const token = await tokenFor(ch);
       const { Room, RoomEvent, Track, VideoPresets } = await loadLiveKit();
-      const r = new Room({
+      if (stale()) return;
+      const r = made = new Room({
         adaptiveStream: true, dynacast: true,
         // Seat cards and gallery tiles are small: 640x360 is plenty, with a
         // 320x180 layer for the smallest tiles and slow connections.
@@ -285,18 +296,24 @@ export function useVoice(code: string, sessionToken: string): Voice {
       // A connection that never settles (no route to the media server, say)
       // ends in an error you can see and retry, not "Joining…" for ever (#158).
       await withTimeout(r.connect(url(), token, { autoSubscribe: false }), JOIN_TIMEOUT_MS, 'Couldn’t connect to voice. Check your network and try again.');
-      if (room.current !== r) return;
+      if (stale()) return;
       reconcile();
       const devices = await listDevices(DEVICE_LIST_WAIT_MS).catch(() => null);
+      if (stale()) return;
       const prefs = readDevicePrefs();
       const out = devices ? chosen('audiooutput', devices.audiooutput, prefs) : undefined;
       if (out && canPickSpeaker()) await withTimeout(r.switchActiveDevice('audiooutput', out), DEVICE_LIST_WAIT_MS, 'speaker').catch(() => {});
+      if (stale()) return;
       // You join muted, camera off (the plan for phase 2): one click on each to start.
       setNeedsClick(!r.canPlaybackAudio);
       setState('on');
       refresh();
       if (viewWanted.current && viewWanted.current !== ch) void openView(viewWanted.current);
     } catch (e) {
+      // A join given up on (its connect() rejects with "Client initiated
+      // disconnect" when the switch disconnects it, or its timeout fires
+      // later): make sure it's closed, and leave the newer join alone.
+      if (stale()) { void made?.disconnect(); return; }
       leave();
       setState('error');
       setError((e as Error).name === 'NotAllowedError' ? 'The browser didn’t allow the microphone' : (e as Error).message);

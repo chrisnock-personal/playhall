@@ -61,6 +61,49 @@ const hs = await ws(a.token); await new Promise((r) => setTimeout(r, 400)); hs.s
 await wp.waitForSelector('.voice-dock.on .voice-listen', { timeout: 10000 });
 assert.ok(await hp.locator('.voice-dock.on button[aria-label*="microphone"]').count(), 'the player can still talk');
 ps.close(); hs.close();
+
+// A join given up on stays given up (#162). Pat (no new sign-up: the limit
+// above) starts joining their side's voice in a team game; the host ends the
+// game while the join waits for its token, so the dock leaves that channel.
+// When the token then arrives, the old join must not connect, show "on" or
+// show an error.
+const team = (await api('/rooms', { name: 'Team voice test', gameId: 'realmbattle', hostSeat: 'amber', listed: false, gameConfig: { mode: '2v2', hand: 3 } }, a.token)).room;
+const tws = (tok) => new Promise((res) => { const s = new WebSocket(`${base.replace(/^http/, 'ws')}/ws?room=${team.code}`); s.on('open', () => { s.send(JSON.stringify({ t: 'hello', token: tok })); setTimeout(() => res(s), 300); }); });
+const pts = await tws(pat.token); pts.send(JSON.stringify({ t: 'sit', seat: 'teal' }));
+const hts = await tws(a.token);
+await new Promise((r) => setTimeout(r, 300));
+for (const seat of ['violet', 'rose']) hts.send(JSON.stringify({ t: 'addBot', seat }));
+await new Promise((r) => setTimeout(r, 400));
+hts.send(JSON.stringify({ t: 'start' }));
+const tc = await b.newContext({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true, ...contextOptions });
+await tc.addInitScript((x) => localStorage.setItem('playhall.session', JSON.stringify(x)), { token: pat.token, user: pat.user });
+const tp = await tc.newPage();
+tp.on('pageerror', (e) => errors.push(String(e))); tp.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+let release; const held = new Promise((r) => { release = r; });
+let asked = false;
+await tp.route('**/media/team-*', async (route) => { asked = true; const res = await route.fetch(); await held; await route.fulfill({ response: res }); });
+await tp.goto(`${base}/#/r/${team.code}`);
+const teamJoin = tp.getByRole('button', { name: /Join voice: .*team voice/i });
+await teamJoin.waitFor({ timeout: 15000 });
+await teamJoin.click();
+await tp.waitForFunction(() => /Joining/.test(document.querySelector('.voice-dock.off')?.textContent ?? ''));
+assert.ok(asked, 'the team voice token was asked for');
+// The host moves a player to watching: the game ends, and with it Pat's side voice.
+hts.send(JSON.stringify({ t: 'unseat', userId: pat.user.id }));
+await tp.getByRole('button', { name: /Join voice: Gallery/ }).waitFor({ timeout: 10000 });
+// Watch the whole time, not just the end: the server may throw a stale
+// connection out again a moment later, which would hide it.
+await tp.evaluate(() => {
+  const w = window; w.__seen = [];
+  const look = () => { for (const sel of ['.voice-dock.on', '.voice-error']) if (document.querySelector(sel) && !w.__seen.includes(sel)) w.__seen.push(sel); };
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+});
+release();
+await tp.waitForTimeout(4000);
+assert.deepEqual(await tp.evaluate(() => window.__seen), [], 'the given-up join neither connected nor showed an error');
+assert.equal(await tp.getByRole('button', { name: /Join voice: Gallery/ }).isEnabled(), true, 'voice is ready to join again');
+pts.close(); hts.close();
+await fetch(`${base}/api/rooms/${team.code}`, { method: 'DELETE', headers: { authorization: `Bearer ${a.token}` } });
 assert.deepEqual(errors, [], 'no errors in the browser');
 await b.close();
 await fetch(`${base}/api/rooms/${room.code}`, { method: 'DELETE', headers: { authorization: `Bearer ${a.token}` } });
