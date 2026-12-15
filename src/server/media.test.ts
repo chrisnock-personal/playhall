@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TrackSource } from 'livekit-server-sdk';
-import { CAMERA_PREFIX, MediaSync, cameraPermission, cameraToken, gamePermission, gameToken, mediaPermission, mediaRoomName, mediaToken, publishSources } from './media';
+import { CAMERA_PREFIX, GameRunners, MediaSync, cameraPermission, cameraToken, gamePermission, gameToken, mediaPermission, mediaRoomName, mediaToken, publishSources } from './media';
 import { Auth } from './auth';
 
 const cfg = { url: 'http://livekit:7880', apiKey: 'key', apiSecret: 'x'.repeat(32) };
@@ -92,16 +92,19 @@ test('a game runner’s name is checked before a token is made', async () => {
   await assert.rejects(gameToken(cfg, { code: 'GAM123', runner: 'x'.repeat(33) }));
 });
 
-test('room sync keeps a game runner at the table and removes it anywhere else', async () => {
+test('room sync keeps the room’s own runner at the table and removes any other', async () => {
   const calls: string[] = [];
-  const present: Record<string, string[]> = { 'GAM123:table': ['openbor:97', 'u1'], 'GAM123:gallery': ['openbor:98'] };
+  const present: Record<string, string[]> = { 'GAM123:table': ['openbor:97', 'openbor:96', 'u1'], 'GAM123:gallery': ['openbor:98', 'openbor:97'] };
   const fake = {
     listParticipants: async (room: string) => (present[room] ?? []).map((identity) => ({ identity })),
     removeParticipant: async (room: string, id: string) => { calls.push(`remove ${id} from ${room}`); },
     updateParticipant: async (room: string, id: string) => { calls.push(`update ${id} in ${room}`); },
     deleteRoom: async () => undefined,
   };
-  const sync = new MediaSync(cfg);
+  const runners = new GameRunners();
+  runners.set('GAM123', '97');
+  runners.set('OTHER1', '96');
+  const sync = new MediaSync(cfg, runners);
   (sync as unknown as { client: typeof fake }).client = fake;
   const room = {
     rec: { code: 'GAM123', seats: {}, game: { status: 'playing' }, settings: {}, tableCamera: null },
@@ -110,6 +113,51 @@ test('room sync keeps a game runner at the table and removes it anywhere else', 
     voiceRight: () => ({ listen: true, talk: true, video: false }),
     isTableCamera: () => false,
   };
-  await (sync as unknown as { apply(code: string, r: typeof room): Promise<void> }).apply('GAM123', room);
-  assert.deepEqual(calls.sort(), ['remove openbor:98 from GAM123:gallery', 'update u1 in GAM123:table']);
+  const apply = () => (sync as unknown as { apply(code: string, r: typeof room): Promise<void> }).apply('GAM123', room);
+  await apply();
+  assert.deepEqual(calls.sort(), [
+    'remove openbor:96 from GAM123:table', // another room's runner
+    'remove openbor:97 from GAM123:gallery',
+    'remove openbor:98 from GAM123:gallery',
+    'update u1 in GAM123:table',
+  ]);
+
+  // Once the runner is gone from the list (it stopped), sync removes it too.
+  calls.length = 0;
+  runners.clear('GAM123');
+  await apply();
+  assert.ok(calls.includes('remove openbor:97 from GAM123:table'));
+});
+
+test('a room’s runner change makes room sync run again', () => {
+  const runners = new GameRunners();
+  const sync = new MediaSync(cfg, runners);
+  const applied: string[] = [];
+  (sync as unknown as { apply(code: string): Promise<void> }).apply = async (code: string) => { applied.push(code); };
+  const room = {
+    rec: { code: 'GAM123', seats: {}, game: { status: 'playing' }, settings: {}, tableCamera: null },
+    voiceGeneration: () => null, teamVoiceChannels: () => [], voiceRight: () => null, isTableCamera: () => false,
+  };
+  const last = (sync as unknown as { last: Map<string, string> }).last;
+  sync.changed(room);
+  const first = last.get('GAM123');
+  sync.changed(room);
+  assert.equal(last.get('GAM123'), first, 'no change, same signature');
+  runners.set('GAM123', '97');
+  sync.changed(room);
+  assert.notEqual(last.get('GAM123'), first, 'a new runner changes it');
+  for (const t of (sync as unknown as { timers: Map<string, ReturnType<typeof setTimeout>> }).timers.values()) clearTimeout(t);
+});
+
+test('OPENBOR_KNOWN_RUNNERS lists one runner per room', () => {
+  assert.equal(GameRunners.fromEnv({}).size, 0);
+  const runners = GameRunners.fromEnv({ OPENBOR_KNOWN_RUNNERS: 'GAM123=97, TEST7=98' });
+  assert.ok(runners.isRunner('GAM123', 'openbor:97'));
+  assert.ok(runners.isRunner('TEST7', 'openbor:98'));
+  assert.ok(!runners.isRunner('GAM123', 'openbor:98'));
+  assert.ok(!runners.isRunner('GAM123', '97'));
+  assert.ok(!runners.isRunner('NOPE', 'openbor:97'));
+  assert.throws(() => GameRunners.fromEnv({ OPENBOR_KNOWN_RUNNERS: 'GAM123' }), /isn't CODE=runner/);
+  assert.throws(() => GameRunners.fromEnv({ OPENBOR_KNOWN_RUNNERS: 'GAM123=97:gallery' }), /isn't CODE=runner/);
+  assert.throws(() => GameRunners.fromEnv({ OPENBOR_KNOWN_RUNNERS: 'GAM123=97,GAM123=98' }), /given twice/);
 });

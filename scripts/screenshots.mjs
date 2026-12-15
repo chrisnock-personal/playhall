@@ -6,8 +6,7 @@
 //   NODE_TLS_REJECT_UNAUTHORIZED=0 node scripts/screenshots.mjs https://host:8450 out-dir [scene ...]
 // With no scenes named, every scene runs. Needs Playwright (npm i, then
 // npx playwright install chromium).
-import { chromium } from 'playwright';
-import { MUTE_CHROMIUM_ARGS } from '../tests/mute.mjs';
+import { launchMuted } from '../tests/mute.mjs';
 import { readFileSync } from 'node:fs';
 
 const [base = 'https://localhost:8450', out = 'shots', ...only] = process.argv.slice(2);
@@ -348,7 +347,7 @@ const SCENES = {
     await shot(stats, '11-stats.png');
 
     // Settings, with a stand-in microphone and camera.
-    const media = await chromium.launch({ args: [...MUTE_CHROMIUM_ARGS, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+    const media = await launchMuted('chromium', { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     const sctx = await media.newContext({ viewport: VIEW, ignoreHTTPSErrors: true, colorScheme: 'dark' });
     const sam = await account('Sam');
     await sctx.addInitScript((x) => localStorage.setItem('playhall.session', JSON.stringify(x)), { token: sam.token, user: sam.user });
@@ -361,7 +360,7 @@ const SCENES = {
   },
 };
 
-browser = await chromium.launch({ args: MUTE_CHROMIUM_ARGS });
+browser = await launchMuted('chromium');
 for (const [name, scene] of Object.entries(SCENES)) {
   if (only.length && !only.includes(name)) continue;
   try { await scene(); } catch (e) { errors.push(`${name}: ${e.message}`); }
