@@ -30,10 +30,26 @@ const OWNER = new RegExp(`${OWNER_TAG}=(\\d+)`);
 
 // Runs one pactl command and returns its stdout. Tests pass a fake in its place.
 export type PactlRun = (args: string[]) => Promise<string>;
-const runPactl: PactlRun = async (args) => {
-  const { stdout } = await execFileAsync('pactl', args, { timeout: PACTL_TIMEOUT_MS });
-  return stdout;
-};
+// With a server (a PulseAudio server address such as unix:/tmp/x/pulse/native)
+// every call goes to that server and never to the host's own.
+export function makePactlRun(server?: string): PactlRun {
+  return async (args) => {
+    const { stdout } = await execFileAsync('pactl', args, { timeout: PACTL_TIMEOUT_MS, env: pactlEnv(server) });
+    return stdout;
+  };
+}
+const runPactl: PactlRun = makePactlRun();
+
+// A PulseAudio server address for PULSE_SERVER. Only a local socket is accepted,
+// so a mistake can't point the engine or the capture at some other host.
+export function pulseServerAddress(server: string): string {
+  if (!/^unix:\/[A-Za-z0-9._\/-]+$/.test(server)) throw new Error(`The sound server must be a unix:/path socket address, not "${server}".`);
+  return server;
+}
+
+function pactlEnv(server?: string): NodeJS.ProcessEnv {
+  return server ? { ...process.env, PULSE_SERVER: server } : process.env;
+}
 
 // One sink per runner, named after its X display so two runners never share one.
 export function sinkNameFor(display: string): string {
@@ -206,6 +222,8 @@ export class NullSink implements Stoppable {
     display: string,
     private readonly ownerPid: number = process.pid,
     private readonly pactl: PactlRun = runPactl,
+    // The sound server the sink lives on (see makePactlRun); undefined is the host's.
+    private readonly server?: string,
   ) {
     this.name = sinkNameFor(display);
     this.monitor = monitorOf(this.name);
@@ -262,11 +280,25 @@ export class NullSink implements Stoppable {
       }
       if (Number(other.id) < mine) {
         await this.stop();
+        if (other.ownerPid === null) {
+          // Same wording as the first look: nothing says whether it is in use.
+          throw new Error(
+            `The audio sink ${this.name} has no owner tag, so it may be in use and was not removed. If it is stale, run: ${untaggedRemoval(other.id)}`,
+          );
+        }
         throw new Error(
           `Another runner started on this display at the same moment and loaded the audio sink ${this.name} first.`,
         );
       }
     }
+  }
+
+  // Makes this sink the server's default, so a client that connects to the
+  // default sink by name (SDL does) lands on it from its first sample. Only
+  // meant for a server of the runner's own (audio-server.ts): on the host's
+  // server this would redirect the user's sound.
+  async makeDefault(): Promise<void> {
+    await this.pactl(['set-default-sink', this.name]);
   }
 
   // Keeps a process's audio on this sink until stop(). SDL connects to the
@@ -323,12 +355,23 @@ export class NullSink implements Stoppable {
 
   // This runner's own sink, found by the module that loaded it, so a second sink
   // with the same name (from a runner that started at the same moment) is never
-  // picked by mistake.
+  // picked by mistake. If the sound server does not report which module owns a
+  // sink at all ("Owner Module" missing), the module can't be matched; then the
+  // one sink with this name is taken, and two with no owner shown are refused
+  // because there is no telling which is ours.
   private async indexOf(): Promise<string> {
     const sinks = parseSinks(await this.pactl(['list', 'sinks']));
-    const mine = sinks.find((sink) => sink.name === this.name && (this.moduleId === null || sink.ownerModule === this.moduleId));
-    if (!mine) throw new Error(`The audio sink ${this.name} is not listed.`);
-    return mine.index;
+    const named = sinks.filter((sink) => sink.name === this.name);
+    const mine = named.find((sink) => this.moduleId === null || sink.ownerModule === this.moduleId);
+    if (mine) return mine.index;
+    const unreported = named.filter((sink) => !sink.ownerModule);
+    if (unreported.length === 1 && named.length === 1) return unreported[0].index;
+    if (unreported.length > 1) {
+      throw new Error(
+        `The sound server does not say which module owns each sink named ${this.name}, so this runner's sink can't be told from the others.`,
+      );
+    }
+    throw new Error(`The audio sink ${this.name} is not listed.`);
   }
 
   async stop(): Promise<void> {
@@ -345,7 +388,7 @@ export class NullSink implements Stoppable {
     this.stopped = true;
     const unload = unloadSinkCommand(this.moduleId);
     try {
-      execFileSync(unload.file, unload.args, { timeout: PACTL_TIMEOUT_MS, stdio: 'ignore' });
+      execFileSync(unload.file, unload.args, { timeout: PACTL_TIMEOUT_MS, stdio: 'ignore', env: pactlEnv(this.server) });
     } catch {
       // Nothing more can be done at process exit; the sink is a null sink with no files.
     }

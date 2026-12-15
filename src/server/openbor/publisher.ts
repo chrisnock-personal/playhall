@@ -27,6 +27,7 @@ import {
 } from '@livekit/rtc-node';
 import { gameToken } from '../media';
 import { childStoppable, type ChildLike, type Stoppable } from './session';
+import { childEnv } from './spike';
 import { FrameCutter, i420Size, rawCaptureCommand, RAW_AUDIO, RAW_AUDIO_FD, RAW_VIDEO_FD } from './stream';
 import { inputFromData, type PublishConfig } from './publish';
 import type { PlayerInput, PlayerSlot } from './keymap';
@@ -44,6 +45,8 @@ export interface PublisherOptions {
   height: number;
   /** The runner's sink monitor (never the default input). */
   audioDevice: string;
+  /** The runner's own sound server (audio-server.ts); unset is the host's. */
+  pulseServer?: string;
   /** A seated player's buttons changed. */
   onInput(input: PlayerInput): void;
   /** A seated player left the room: release their keys. */
@@ -110,12 +113,12 @@ export class GamePublisher implements Stoppable {
   }
 
   private startCapture(): void {
-    const { config, display, width, height, audioDevice, log } = this.opts;
-    const command = rawCaptureCommand({ display, fps: config.fps, audioDevice }, width, height);
+    const { config, display, width, height, audioDevice, pulseServer, log } = this.opts;
+    const command = rawCaptureCommand({ display, fps: config.fps, audioDevice, pulseServer }, width, height);
     const stdio: ('ignore' | 'inherit' | 'pipe')[] = ['ignore', 'inherit', 'inherit'];
     stdio[RAW_VIDEO_FD] = 'pipe';
     stdio[RAW_AUDIO_FD] = 'pipe';
-    const child: ChildProcess = spawn(command.file, command.args, { stdio });
+    const child: ChildProcess = spawn(command.file, command.args, { stdio, env: childEnv(command) });
     child.on('error', (err) => this.opts.onFail(`The capture could not start: ${err.message}.`));
     child.on('exit', (code, signal) => {
       if (!this.stopping) this.opts.onFail(`The capture stopped on its own (${code !== null ? `exit code ${code}` : `signal ${signal}`}).`);
