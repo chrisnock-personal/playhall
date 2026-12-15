@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@lichess-org/chessground": "^10.5.0",
+    "@livekit/rtc-node": "1.2.4",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.19.0",

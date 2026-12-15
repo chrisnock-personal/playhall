@@ -4,7 +4,9 @@
 // Before the engine starts it sets the four players' keys in the engine's
 // saved settings (Saves/bor.cfg). With OPENBOR_STREAM=1 it also creates a
 // null audio sink, plays the engine's sound into it, and starts the GStreamer
-// capture of that sink's monitor (RTP on localhost; not yet published to LiveKit).
+// capture of that sink's monitor (RTP on localhost). With OPENBOR_LIVEKIT=1 as
+// well, it sends the picture and sound into a Playhall room's table channel
+// instead, and also takes the seated players' buttons from there (publish.ts).
 // Stops cleanly on SIGINT, SIGTERM, SIGHUP, stdin closing, an uncaught error,
 // or the engine exiting. Needs Xvfb, xdotool, pactl (PulseAudio or PipeWire)
 // with OPENBOR_STREAM=1, and a local engine build. Not used by the server.
@@ -23,10 +25,12 @@ import {
   type Command,
   type SpikeConfig,
 } from './spike';
-import { InputState, parsePlayerInput } from './keymap';
+import { InputState, parsePlayerInput, type PlayerInput, type PlayerSlot } from './keymap';
 import { withBindings } from './config';
 import { captureForSpike } from './stream';
 import { NullSink } from './audio';
+import { livekitEnabled, publishConfigFromEnv, type PublishConfig } from './publish';
+import { GamePublisher } from './publisher';
 import { Session, childStoppable, type ChildLike } from './session';
 
 const loaded = spikeConfigFromEnv();
@@ -37,6 +41,16 @@ if (typeof loaded === 'string') {
 
 const cfg = loaded as SpikeConfig;
 const streaming = process.env.OPENBOR_STREAM === '1';
+// Sending into a room needs the sink and capture that OPENBOR_STREAM=1 sets up.
+let publishing: PublishConfig | null = null;
+if (livekitEnabled()) {
+  const published = publishConfigFromEnv(cfg.display);
+  if (typeof published === 'string' || !streaming) {
+    console.log(typeof published === 'string' ? published : 'OPENBOR_LIVEKIT=1 needs OPENBOR_STREAM=1 too.');
+    process.exit(1);
+  }
+  publishing = published;
+}
 // Give Xvfb a moment to open the display before the engine starts.
 const ENGINE_DELAY_MS = 1000;
 
@@ -68,6 +82,17 @@ const state = new InputState();
 async function releaseKeys(): Promise<void> {
   const releases = ([1, 2, 3, 4] as const).flatMap((slot) => state.releaseAll(slot));
   await Promise.all(releases.map((change) => sendKeyAsync(keyCommand(cfg.display, change.key, false))));
+}
+
+// Both inputs (stdin and the room) end up here.
+function applyInput(input: PlayerInput): void {
+  for (const change of state.apply(input)) {
+    void sendKeyAsync(keyCommand(cfg.display, change.key, change.down));
+  }
+}
+
+function releaseSlot(slot: PlayerSlot): void {
+  for (const change of state.releaseAll(slot)) void sendKeyAsync(keyCommand(cfg.display, change.key, false));
 }
 
 const session = new Session({ log: (line) => console.error(line), beforeStop: releaseKeys });
@@ -142,9 +167,7 @@ async function main(): Promise<void> {
       console.error('Bad input (slot 1-4, known buttons only); ignored.');
       return;
     }
-    for (const change of state.apply(input)) {
-      void sendKeyAsync(keyCommand(cfg.display, change.key, change.down));
-    }
+    applyInput(input);
   });
   rl.on('close', () => stopThen(0));
 
@@ -168,7 +191,26 @@ async function main(): Promise<void> {
     );
   }
 
-  if (streaming && sink) {
+  if (streaming && sink && publishing) {
+    const publisher = session.add(
+      new GamePublisher({
+        config: publishing,
+        display: cfg.display,
+        width: cfg.width,
+        height: cfg.height,
+        audioDevice: sink.monitor,
+        onInput: applyInput,
+        onLeave: releaseSlot,
+        onFail: (reason) => {
+          if (!session.isStopping) fail(`${reason} Stopping.`);
+        },
+        log: (line) => console.error(line),
+      }),
+    );
+    await publisher.start().catch((err: Error) => {
+      if (!session.isStopping) fail(`Could not send the game into the room: ${err.message}`);
+    });
+  } else if (streaming && sink) {
     startChild('Capture', captureForSpike(cfg, sink.monitor), (err) =>
 
       console.error(`Capture could not start: ${err.message}. The engine keeps running without a stream.`),

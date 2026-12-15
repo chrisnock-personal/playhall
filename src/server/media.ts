@@ -21,8 +21,8 @@ export interface MediaConfig {
   apiSecret: string;
 }
 
-export function mediaConfigFromEnv(): MediaConfig | null {
-  const { LIVEKIT_URL: url, LIVEKIT_API_KEY: apiKey, LIVEKIT_API_SECRET: apiSecret } = process.env;
+export function mediaConfigFromEnv(env: NodeJS.ProcessEnv = process.env): MediaConfig | null {
+  const { LIVEKIT_URL: url, LIVEKIT_API_KEY: apiKey, LIVEKIT_API_SECRET: apiSecret } = env;
   if (!url || !apiKey || !apiSecret) return null;
   if (apiSecret.length < 32) throw new Error('LIVEKIT_API_SECRET must be at least 32 random characters');
   return { url: url.replace(/\/$/, ''), apiKey, apiSecret };
@@ -60,6 +60,27 @@ export const CAMERA_PREFIX = 'camera:';
 export async function cameraToken(cfg: MediaConfig, p: { code: string; cameraId: string }): Promise<string> {
   const at = new AccessToken(cfg.apiKey, cfg.apiSecret, { identity: CAMERA_PREFIX + p.cameraId, name: 'Table camera', ttl: '10m' });
   at.addGrant({ room: mediaRoomName(p.code, 'table'), roomJoin: true, ...cameraPermission(), canUpdateOwnMetadata: false });
+  return at.toJwt();
+}
+
+/** An OpenBOR runner (#7, spike only): it sends the game's picture and sound
+ *  to the table as a screen share and reads the players' buttons sent to it as
+ *  data. It can't hear or see anyone, or send data itself. */
+export function gamePermission() {
+  return {
+    canSubscribe: false, canPublish: true,
+    canPublishSources: [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO], canPublishData: false,
+  };
+}
+
+/** LiveKit identities of game runners start with this, followed by the runner's display number. */
+export const GAME_PREFIX = 'openbor:';
+
+/** A LiveKit token for an OpenBOR runner in a room's table channel. */
+export async function gameToken(cfg: MediaConfig, p: { code: string; runner: string; ttl?: string }): Promise<string> {
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(p.runner)) throw new Error('The runner id must be 1-32 letters, digits, _ or -.');
+  const at = new AccessToken(cfg.apiKey, cfg.apiSecret, { identity: GAME_PREFIX + p.runner, name: 'The game', ttl: p.ttl ?? '6h' });
+  at.addGrant({ room: mediaRoomName(p.code, 'table'), roomJoin: true, ...gamePermission(), canUpdateOwnMetadata: false });
   return at.toJwt();
 }
 
@@ -146,6 +167,14 @@ export class MediaSync {
         // A table camera stays only while it's the room's current one.
         if (p.identity.startsWith(CAMERA_PREFIX)) {
           if (channel !== 'table' || !room.isTableCamera(p.identity.slice(CAMERA_PREFIX.length))) {
+            await this.client.removeParticipant(name, p.identity).catch((err) => console.error(`[media] couldn’t remove ${p.identity} from ${name}:`, (err as Error).message));
+          }
+          continue;
+        }
+        // An OpenBOR runner belongs at the table and has no seat or voice
+        // rights of its own: keep it there, remove it anywhere else.
+        if (p.identity.startsWith(GAME_PREFIX)) {
+          if (channel !== 'table') {
             await this.client.removeParticipant(name, p.identity).catch((err) => console.error(`[media] couldn’t remove ${p.identity} from ${name}:`, (err as Error).message));
           }
           continue;
