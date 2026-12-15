@@ -218,6 +218,7 @@ node tests/browser.mjs http://localhost:8450 firefox   # or webkit (npx playwrig
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/voice.mjs https://localhost:8450   # voice, fake mics (needs LiveKit)
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/video.mjs https://localhost:8450   # video, fake cameras (needs LiveKit)
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://localhost:8450   # the camera table: a phone as table camera, dice, results (needs LiveKit)
+# voice, video and the camera table also run in Safari's engine: add webkit after the address
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/transcripts.mjs https://localhost:8450   # speech to said lines (needs LiveKit and WHISPER_URL)
 npm run demo             # demo data into DATABASE_URL (--remove to take it out)
 ```
