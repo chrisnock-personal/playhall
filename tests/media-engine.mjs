@@ -2,11 +2,13 @@
 // microphone and camera allowed without asking. The engine is the second
 // argument or BROWSER (default chromium):
 //   node tests/voice.mjs https://localhost:8450 webkit
-// Chromium fakes them by flags (a beep and a test pattern); WebKit (Safari's
-// engine) has mock devices once the context is granted the camera and
-// microphone (#10). Not Firefox yet: Playwright's Firefox stays on "Joining…"
-// against a local LiveKit, so its media path is untested here.
-import { chromium, webkit } from 'playwright';
+// Chromium fakes them by flags (a beep and a test pattern), Firefox by
+// preferences, and WebKit (Safari's engine) has mock devices once the context
+// is granted the camera and microphone (#10).
+// Firefox needs LiveKit to give a real network address (LIVEKIT_NODE_IP), not
+// 127.0.0.1: it never offers a loopback address of its own, so it can't pair
+// with one and the call fails to connect (#158). Chromium and WebKit don't mind.
+import { chromium, firefox, webkit } from 'playwright';
 
 export const engine = process.argv[3] ?? process.env.BROWSER ?? 'chromium';
 
@@ -27,5 +29,14 @@ export async function launchWithFakeMedia(extraChromiumArgs = []) {
     const browser = await webkit.launch();
     return { browser, contextOptions: { permissions: ['camera', 'microphone'] } };
   }
-  throw new Error(`Unknown browser ${engine}: use chromium or webkit`);
+  if (engine === 'firefox') {
+    // A fake microphone and camera without asking, and sound may play at once.
+    const browser = await firefox.launch({ firefoxUserPrefs: {
+      'media.navigator.streams.fake': true,
+      'media.navigator.permission.disabled': true,
+      'media.autoplay.default': 0,
+    } });
+    return { browser, contextOptions: {} };
+  }
+  throw new Error(`Unknown browser ${engine}: use chromium, firefox or webkit`);
 }

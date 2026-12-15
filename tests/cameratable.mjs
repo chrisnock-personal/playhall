@@ -1,6 +1,6 @@
 import { engine, launchWithFakeMedia } from './media-engine.mjs';
 // The camera table, end to end with fake cameras (needs a server with LiveKit, --profile media):
-//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://host:8450 [chromium|webkit]
+//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://host:8450 [chromium|firefox|webkit]
 // The host makes a camera table room ("Catan ..." for 3), a second browser
 // with no account opens the host's table camera link (phone-sized) and starts
 // the camera, and its picture plays on the stage for a player and a watcher
@@ -165,10 +165,11 @@ assert.equal((await call('POST', '/camera/token', { key })).status, 403, 'the ol
 
 await b.close();
 // The phone's disconnect is logged by LiveKit as an error; nothing else should be.
-// Cutting the phone off closes its data channels: WebKit logs that as
-// "DataChannel error ... User-Initiated Abort" and "closed unexpectedly".
-const unexpected = errors.filter((e, i) => !/livekit|websocket|disconnect|signal/i.test(e)
-  && !(i >= cutAt && /data ?channel/i.test(e) && /User-Initiated Abort|closed unexpectedly/.test(e)));
+// Cutting the phone off closes its data channels: WebKit (only) logs that as
+// "DataChannel error ... User-Initiated Abort" and "closed unexpectedly", so
+// that is allowed after the cut-off in WebKit; other engines stay strict.
+const cutOffNoise = (e, i) => engine === 'webkit' && i >= cutAt && /data ?channel/i.test(e) && /User-Initiated Abort|closed unexpectedly/.test(e);
+const unexpected = errors.filter((e, i) => !/livekit|websocket|disconnect|signal/i.test(e) && !cutOffNoise(e, i));
 assert.deepEqual(unexpected, [], 'no errors in the browser');
 await fetch(`${base}/api/rooms/${room.code}`, { method: 'DELETE', headers: { authorization: `Bearer ${sam.token}` } });
 console.log(`PASS (${engine}): camera table: the phone as table camera for a player and a watcher, turns, dice, score pad, an agreed result filed by name`);

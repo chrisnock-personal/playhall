@@ -2,8 +2,9 @@
 //   node tests/browser.mjs http://localhost:8450 [chromium|firefox|webkit]
 // The engine can also come from BROWSER=firefox (default chromium; WebKit is
 // Safari's engine). CHROMIUM=/path/to/chrome uses a browser other than
-// Playwright's own Chromium. The device-settings check needs fake devices,
-// which only Chromium and Firefox can give; WebKit skips it.
+// Playwright's own Chromium. The device-settings check uses fake devices in
+// all three: Chromium's by flags, Firefox's by preferences, and WebKit's mock
+// devices (since #157).
 //
 // A host (account) and a guest (from the invite link) play a few moves on
 // the real board, chat at the table, a watcher opens the room on a phone,

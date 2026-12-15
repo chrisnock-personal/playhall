@@ -21,7 +21,7 @@ import type { Participant, RemoteTrack, RemoteTrackPublication, Room, Track as L
 // Loaded on first use, so the app stays small for people who never join voice.
 let lk: typeof import('livekit-client') | null = null;
 const loadLiveKit = async () => (lk ??= await import('livekit-client'));
-import { canPickSpeaker, chosen, constraints, listDevices, readDevicePrefs } from '../devices';
+import { canPickSpeaker, chosen, constraints, DEVICE_LIST_WAIT_MS, listDevices, readDevicePrefs, withTimeout } from '../devices';
 import { isTeamVoiceChannel, type Channel, type VoiceChannel } from '../../shared/protocol';
 
 export interface VoicePerson { id: string; name: string; speaking: boolean; muted: boolean; you: boolean; volume: number }
@@ -38,6 +38,8 @@ const key = (c: VoiceChannel, id: string) => `${c}|${id}`;
 const emptySpeaking = (): Record<string, string[]> => ({ table: [], gallery: [] });
 /** LiveKit's protocol number for the camera in a permission's source list. */
 const CAMERA_SOURCE = 1;
+/** Joining voice gives up after this long with an error, instead of "Joining…" for ever (#158). */
+const JOIN_TIMEOUT_MS = 20_000;
 /** The camera table's board camera (see src/server/media.ts). */
 export const isTableCamera = (id: string) => id.startsWith('camera:');
 
@@ -280,12 +282,15 @@ export function useVoice(code: string, sessionToken: string): Voice {
       listen(r);
 
       // Nothing is received until asked for (reconcile): voice at once, video per tile.
-      await r.connect(url(), token, { autoSubscribe: false });
+      // A connection that never settles (no route to the media server, say)
+      // ends in an error you can see and retry, not "Joining…" for ever (#158).
+      await withTimeout(r.connect(url(), token, { autoSubscribe: false }), JOIN_TIMEOUT_MS, 'Couldn’t connect to voice. Check your network and try again.');
+      if (room.current !== r) return;
       reconcile();
-      const devices = await listDevices().catch(() => null);
+      const devices = await listDevices(DEVICE_LIST_WAIT_MS).catch(() => null);
       const prefs = readDevicePrefs();
       const out = devices ? chosen('audiooutput', devices.audiooutput, prefs) : undefined;
-      if (out && canPickSpeaker()) await r.switchActiveDevice('audiooutput', out).catch(() => {});
+      if (out && canPickSpeaker()) await withTimeout(r.switchActiveDevice('audiooutput', out), DEVICE_LIST_WAIT_MS, 'speaker').catch(() => {});
       // You join muted, camera off (the plan for phase 2): one click on each to start.
       setNeedsClick(!r.canPlaybackAudio);
       setState('on');
@@ -302,7 +307,7 @@ export function useVoice(code: string, sessionToken: string): Voice {
     const r = room.current;
     if (!r || !r.localParticipant.permissions?.canPublish) return;
     const on = r.localParticipant.isMicrophoneEnabled;
-    const devices = await listDevices().catch(() => null);
+    const devices = await listDevices(DEVICE_LIST_WAIT_MS).catch(() => null);
     await r.localParticipant.setMicrophoneEnabled(!on, on ? undefined : constraints('audio', readDevicePrefs(), devices?.audioinput) as object);
     refresh();
   }, [refresh]);
@@ -316,7 +321,7 @@ export function useVoice(code: string, sessionToken: string): Voice {
       if (on) await r.localParticipant.setCameraEnabled(false);
       else {
         // The camera chosen in Settings; the size is ours (small tiles).
-        const devices = await listDevices().catch(() => null);
+        const devices = await listDevices(DEVICE_LIST_WAIT_MS).catch(() => null);
         const c = constraints('video', readDevicePrefs(), devices?.videoinput);
         const deviceId = typeof c === 'object' ? c.deviceId : undefined;
         await r.localParticipant.setCameraEnabled(true, { deviceId, resolution: lk.VideoPresets.h360.resolution });
@@ -358,7 +363,7 @@ export function useVoice(code: string, sessionToken: string): Voice {
     if (!r || !r.localParticipant.permissions?.canPublish) return;
     setTalking(down);
     void (async () => {
-      const devices = down ? await listDevices().catch(() => null) : null;
+      const devices = down ? await listDevices(DEVICE_LIST_WAIT_MS).catch(() => null) : null;
       await r.localParticipant.setMicrophoneEnabled(down, down ? constraints('audio', readDevicePrefs(), devices?.audioinput) as object : undefined);
       refresh();
     })();
