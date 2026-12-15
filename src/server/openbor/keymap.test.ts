@@ -1,9 +1,36 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_KEYMAP, InputState, duplicateBindings, parsePlayerInput } from './keymap';
+import {
+  BUTTONS,
+  DEFAULT_KEYMAP,
+  InputState,
+  PLAYER_SLOTS,
+  SCANCODES,
+  SDID_BY_BUTTON,
+  duplicateBindings,
+  parsePlayerInput,
+  scancodeOf,
+} from './keymap';
 
 test('every player has a different key for every button', () => {
   assert.deepEqual(duplicateBindings(), []);
+});
+
+test('every default key has an SDL scancode, and no two keys share one', () => {
+  const keys = new Set(PLAYER_SLOTS.flatMap((slot) => BUTTONS.map((button) => DEFAULT_KEYMAP[slot][button])));
+  for (const key of keys) assert.equal(typeof SCANCODES[key], 'number', `${key} has a scancode`);
+  const codes = [...keys].map((key) => SCANCODES[key]);
+  assert.equal(new Set(codes).size, codes.length, 'each physical key has one scancode');
+});
+
+test('a key with no scancode is refused, not sent as a guess', () => {
+  assert.equal(scancodeOf('z'), 29);
+  assert.throws(() => scancodeOf('F13'), /No scancode known for key "F13"/);
+});
+
+test('our buttons map to the engine slots for up, attack, jump and start', () => {
+  assert.deepEqual(SDID_BY_BUTTON, { up: 0, down: 1, left: 2, right: 3, attack: 4, jump: 8, special: 9, start: 10 });
+  assert.equal(new Set(Object.values(SDID_BY_BUTTON)).size, BUTTONS.length, 'no two buttons share an engine slot');
 });
 
 test('duplicate bindings are reported', () => {

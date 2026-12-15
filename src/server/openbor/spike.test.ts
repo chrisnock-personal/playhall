@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spikeEnabled, spikeConfigFromEnv, xvfbCommand, engineCommand, keyCommand } from './spike';
+import os from 'node:os';
+import path from 'node:path';
+import { spikeEnabled, spikeConfigFromEnv, xvfbCommand, engineCommand, keyCommand, GAME_DIRS, SAVE_FILE } from './spike';
 
 test('the OpenBOR spike is off unless the flag is set', () => {
   assert.equal(spikeEnabled({}), false);
@@ -22,16 +24,27 @@ test('the spike needs an engine path and sane screen sizes', () => {
     height: 480,
     engineBin: '/opt/openbor',
     engineArgs: ['-v', '-x'],
+    gameDir: path.join(os.tmpdir(), 'playhall-openbor-spike'),
   });
 });
 
+test('the engine runs from its own game folder, not the repo', () => {
+  const base = { PLAYHALL_OPENBOR_SPIKE: '1', OPENBOR_BIN: '/opt/openbor' };
+  const config = spikeConfigFromEnv({ ...base, OPENBOR_GAME_DIR: 'games/test' });
+  assert.equal(typeof config, 'object');
+  assert.equal((config as { gameDir: string }).gameDir, path.resolve('games/test'));
+  assert.deepEqual([...GAME_DIRS], ['Paks', 'Saves', 'Logs']);
+  assert.equal(SAVE_FILE, path.join('Saves', 'bor.cfg'));
+});
+
 test('commands never go through a shell and target the virtual display', () => {
-  const config = { display: ':99', width: 640, height: 480, engineBin: '/opt/openbor', engineArgs: [] };
+  const config = { display: ':99', width: 640, height: 480, engineBin: '/opt/openbor', engineArgs: [], gameDir: '/tmp/game' };
   assert.deepEqual(xvfbCommand(config), {
     file: 'Xvfb',
     args: [':99', '-screen', '0', '640x480x24', '-nolisten', 'tcp'],
   });
   assert.equal(engineCommand(config).env?.DISPLAY, ':99');
+  assert.equal(engineCommand(config).cwd, '/tmp/game');
   assert.deepEqual(keyCommand(':99', 'Up', true), { file: 'xdotool', args: ['keydown', '--', 'Up'], env: { DISPLAY: ':99' } });
   assert.deepEqual(keyCommand(':99', '-x', false).args, ['keyup', '--', '-x'], 'a key name starting with - stays a key');
 });

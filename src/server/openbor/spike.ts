@@ -2,14 +2,23 @@
 // the engine and key injection. Nothing here runs a process; run-spike.ts does.
 // Off unless PLAYHALL_OPENBOR_SPIKE=1, and it isn't wired into the server.
 
+import os from 'node:os';
+import path from 'node:path';
+
 export const SPIKE_FLAG = 'PLAYHALL_OPENBOR_SPIKE';
+
+// The engine looks for ./Paks, ./Saves and ./Logs relative to where it starts,
+// so it runs from its own game directory, never from the repo.
+export const GAME_DIRS = ['Paks', 'Saves', 'Logs'] as const;
+export const SAVE_FILE = path.join('Saves', 'bor.cfg');
 
 export interface SpikeConfig {
   display: string; // X display number for Xvfb, e.g. ":99"
   width: number;
   height: number;
   engineBin: string; // path to a local OpenBOR Linux build (not in the repo)
-  engineArgs: string[]; // extra arguments the engine needs; confirm against a real build
+  engineArgs: string[]; // the 7533 build needs none; kept for other builds
+  gameDir: string; // the engine's working directory: holds Paks/ (mods) and Saves/
 }
 
 export function spikeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -32,6 +41,7 @@ export function spikeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SpikeC
     height,
     engineBin,
     engineArgs: env.OPENBOR_ARGS ? env.OPENBOR_ARGS.split(' ').filter(Boolean) : [],
+    gameDir: path.resolve(env.OPENBOR_GAME_DIR ?? path.join(os.tmpdir(), 'playhall-openbor-spike')),
   };
 }
 
@@ -39,6 +49,7 @@ export interface Command {
   file: string;
   args: string[];
   env?: Record<string, string>;
+  cwd?: string;
 }
 
 export function xvfbCommand(config: Pick<SpikeConfig, 'display' | 'width' | 'height'>): Command {
@@ -49,7 +60,12 @@ export function xvfbCommand(config: Pick<SpikeConfig, 'display' | 'width' | 'hei
 }
 
 export function engineCommand(config: SpikeConfig): Command {
-  return { file: config.engineBin, args: config.engineArgs, env: { DISPLAY: config.display, SDL_AUDIODRIVER: 'dummy' } };
+  return {
+    file: config.engineBin,
+    args: config.engineArgs,
+    env: { DISPLAY: config.display, SDL_AUDIODRIVER: 'dummy' },
+    cwd: config.gameDir,
+  };
 }
 
 // xdotool sends a key press or release to the virtual display only.

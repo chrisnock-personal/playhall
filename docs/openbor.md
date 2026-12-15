@@ -124,22 +124,103 @@ then reused by phase 3.
    end-to-end latency with an on-screen timer.
 4. Four players at once; CPU and memory per runner.
 
-## Spike status (#7, first PR)
+## Spike status (#7)
 
-Code for the first spike step only, behind `PLAYHALL_OPENBOR_SPIKE=1`, not
-wired into the server:
+Code for the spike, behind `PLAYHALL_OPENBOR_SPIKE=1`, not wired into the server:
 
-- `src/server/openbor/keymap.ts`: default key bindings for P1-P4 (no duplicate
-  keys, checked by a test), input validation, and key changes only (held keys
-  aren't re-sent).
-- `src/server/openbor/spike.ts`: the Xvfb, engine and xdotool commands (built as
-  argument lists, no shell).
-- `npm run openbor:spike`: starts Xvfb and `OPENBOR_BIN` (a local build, not in
-  the repo), then reads `{"slot":1,"buttons":["attack"]}` lines on stdin and
-  presses the keys on the virtual display. Needs `Xvfb` and `xdotool` installed.
-  Optional: `OPENBOR_DISPLAY`, `OPENBOR_WIDTH`/`OPENBOR_HEIGHT`, `OPENBOR_ARGS`.
+- `src/server/openbor/keymap.ts`: default keys for P1-P4 (no duplicates, each
+  with an SDL scancode), input validation, key changes only (held keys aren't
+  re-sent).
+- `src/server/openbor/config.ts`: writes the four players' keys into the
+  engine's saved settings (`Saves/bor.cfg`), touching only the key slots.
+- `src/server/openbor/spike.ts`: the Xvfb, engine and xdotool commands, as
+  argument lists (no shell), run from the engine's game folder.
+- `src/server/openbor/stream.ts`: the GStreamer capture and encode command
+  (H.264 and Opus over RTP on localhost). Not published yet.
+- `npm run openbor:spike`: writes the bindings, starts Xvfb and `OPENBOR_BIN`
+  (a local build, not in the repo), then reads `{"slot":1,"buttons":["attack"]}`
+  lines on stdin and presses the keys on the virtual display.
 
-Not in this PR: LiveKit streaming, the podman runner, the admin OpenBOR page,
-mod import, and latency measurement. Still to confirm on a real build: the
-engine's launch arguments and how to set the four key bindings from a config
-file rather than its menus.
+### Confirmed on a real build
+
+Build: OpenBOR v4.0 Build 7533, the official Linux AppImage from
+github.com/DCurrent/openbor (release v7533). Kept outside the repo; nothing from
+the engine or a game is committed.
+
+- **Headless:** runs under Xvfb at 640×480×24 and draws its start screen. Sound
+  is off here (`SDL_AUDIODRIVER=dummy`).
+- **Launch arguments:** none needed. It reads its folders from the directory it
+  starts in: `Paks/` (mods, `.pak` files), `Saves/` (settings), `Logs/`.
+- **Config file:** `Saves/bor.cfg`, 324 bytes, version 0x00033748. The engine
+  reads it at start and rewrites it on quit. Keys are stored as SDL scancodes
+  (physical key numbers), e.g. Z = 29, Up = 82. Keys are at byte 40 plus 4 per
+  button slot (13 slots per player).
+- **Bindings written by the spike:** after a run the file held the scancodes the
+  spike wrote (the runner stops the engine with a signal, not a menu quit, so
+  this is what it looked like after an unclean stop).
+- **Key injection:** xdotool keys reach the engine (`d` opened its log viewer).
+
+### Still open
+
+- **In-game bindings:** the engine's menus use fixed keys, so the bindings only
+  show up inside a running game. That needs a mod we have the right to use; we
+  don't have one yet.
+- **Keypad keys (P3):** scancodes are from SDL's table; not yet tested in a game.
+- **Engine saves for a mod:** we use `bor.cfg`, the name with no mod loaded. A
+  mod may use its own save name.
+- **Other builds:** the version (0x00033748) is from build 7533. The master
+  source says 0x00033749, so another build needs its own check; the spike
+  refuses a file with a different version.
+- **Frame limit:** I tried a setting in the file to cap the frame rate; it did
+  not lower CPU, so it is not used.
+
+### Running it
+
+1. Put a `.pak` mod in `Paks/` under `OPENBOR_GAME_DIR` (default: a folder in
+   the OS temp directory).
+2. Run the engine once in that folder so it creates `Saves/bor.cfg`.
+3. `PLAYHALL_OPENBOR_SPIKE=1 OPENBOR_BIN=/path/to/OpenBOR npm run openbor:spike`,
+   then send key lines on stdin.
+
+Needs `Xvfb` and `xdotool` installed. Optional: `OPENBOR_DISPLAY`,
+`OPENBOR_WIDTH`/`OPENBOR_HEIGHT`, `OPENBOR_ARGS`, and `OPENBOR_STREAM=1`.
+
+### Streaming (not published yet)
+
+- Video: `ximagesrc` (the virtual screen) → `openh264enc` (1.5 Mbps, 60 fps) →
+  RTP to `127.0.0.1:5004`. Audio: `pulsesrc` → Opus → RTP to `127.0.0.1:5006`.
+  Each chain has a queue before its UDP sink; without it GStreamer warns about
+  latency.
+- Checked locally: the pipeline runs with no warnings, and packets arrive on both
+  ports (in 4 s: 245 video, 96 audio). The screen was blank, so the bitrate
+  isn't meaningful yet.
+- This GStreamer build has no `x264enc`, `avenc_h264` or `whipclientsink`, so
+  H.264 comes from openh264.
+- **Not done: LiveKit publishing.** Options: (a) LiveKit ingress over WHIP (needs
+  the ingress service in compose; the ffmpeg WHIP path is unverified); (b) a Node
+  publisher with `@livekit/rtc-node` reading the RTP ports; (c) `webrtcbin` with
+  a LiveKit signalling client (most work). **Next step:** pick (a) or (b) and get
+  one frame into a LiveKit room.
+
+### Laptop measurements
+
+Fedora laptop, not a server. "One core" = 100% CPU.
+
+| What | Result |
+|---|---|
+| OpenBOR at its start screen, 640×480 | 145–192% of one core; ~110 MB RSS; 29 threads. Unthrottled, since Xvfb has no vsync |
+| Xvfb | 7–10% of one core; 17–19 MB RSS |
+| Capture + H.264, 640×480, 60 fps | ~21% of one core; 26 MB RSS |
+| Opus, 10 s of 48 kHz stereo | 1.2% of one core |
+| Menu key to screen change (log viewer) | median 20–30 ms over two runs of 15 (min 22, max 47), including the xdotool process start (17–21 ms) |
+| One xdotool key press (down and up) | median 16 ms, p95 18 ms (100 runs) |
+
+- The engine uses about two cores even at its start screen, so a per-runner CPU
+  cap needs a frame limit to be useful. In-game load is not measured.
+- The xdotool cost matters at 60 updates a second for four players: a
+  persistent XTest injector would avoid a process start per key change.
+- Not measured: in-game load, four players at once, LiveKit, browser and network
+  latency.
+
+Not in this PR: LiveKit publishing, the podman runner, the admin OpenBOR page,
+mod import, and the in-game binding check.
