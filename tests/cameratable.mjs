@@ -157,6 +157,7 @@ const other = await get('/leaderboard?game=cameratable&period=all&name=Some%20ot
 assert.equal([...other.ranked, ...other.unranked].length, 0, 'other names have their own board');
 
 // The host stops the table camera: the device is cut off and its link stops working.
+const cutAt = errors.length;
 assert.equal((await call('DELETE', `/rooms/${room.code}/table-camera`, null, sam.token)).status, 204);
 await phone.waitForSelector('.cam-page:not(.live)', { timeout: 15000 });
 assert.ok(await gone(kp, '.ct-camera video'), 'the board is gone from the stage');
@@ -164,7 +165,10 @@ assert.equal((await call('POST', '/camera/token', { key })).status, 403, 'the ol
 
 await b.close();
 // The phone's disconnect is logged by LiveKit as an error; nothing else should be.
-const unexpected = errors.filter((e) => !/livekit|websocket|disconnect|signal/i.test(e));
+// Cutting the phone off closes its data channels: WebKit logs that as
+// "DataChannel error ... User-Initiated Abort" and "closed unexpectedly".
+const unexpected = errors.filter((e, i) => !/livekit|websocket|disconnect|signal/i.test(e)
+  && !(i >= cutAt && /data ?channel/i.test(e) && /User-Initiated Abort|closed unexpectedly/.test(e)));
 assert.deepEqual(unexpected, [], 'no errors in the browser');
 await fetch(`${base}/api/rooms/${room.code}`, { method: 'DELETE', headers: { authorization: `Bearer ${sam.token}` } });
 console.log(`PASS (${engine}): camera table: the phone as table camera for a player and a watcher, turns, dice, score pad, an agreed result filed by name`);
