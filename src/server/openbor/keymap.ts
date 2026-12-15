@@ -8,14 +8,44 @@ export type PlayerSlot = (typeof PLAYER_SLOTS)[number];
 export const BUTTONS = ['up', 'down', 'left', 'right', 'attack', 'jump', 'special', 'start'] as const;
 export type Button = (typeof BUTTONS)[number];
 
-// X keysym names. Each key must be bound to one player only, and the same
-// bindings must be set in the OpenBOR config for the spike to work.
+// X keysym names that xdotool sends. Each key must be bound to one player only.
+// The OpenBOR config stores each key as an SDL scancode (see SCANCODES below).
 export const DEFAULT_KEYMAP: Record<PlayerSlot, Record<Button, string>> = {
   1: { up: 'Up', down: 'Down', left: 'Left', right: 'Right', attack: 'z', jump: 'x', special: 'c', start: 'Return' },
   2: { up: 'w', down: 's', left: 'a', right: 'd', attack: 'g', jump: 'h', special: 'b', start: 'y' },
-  3: { up: 'KP_Up', down: 'KP_Down', left: 'KP_Left', right: 'KP_Right', attack: 'KP_0', jump: 'KP_Decimal', special: 'KP_Divide', start: 'KP_Enter' },
+  // Keypad digits, not the keypad arrows: with NumLock on, KP_Up is the same key as KP_8.
+  3: { up: 'KP_8', down: 'KP_2', left: 'KP_4', right: 'KP_6', attack: 'KP_0', jump: 'KP_Decimal', special: 'KP_Divide', start: 'KP_Enter' },
   4: { up: 'Home', down: 'End', left: 'Delete', right: 'Next', attack: 'Insert', jump: 'Pause', special: 'Print', start: 'Scroll_Lock' },
 };
+
+// SDL scancodes (physical key numbers, from SDL_scancode.h) for every keysym above.
+// OpenBOR's config stores these, not keysyms.
+export const SCANCODES: Record<string, number> = {
+  Up: 82, Down: 81, Left: 80, Right: 79, Return: 40,
+  z: 29, x: 27, c: 6,
+  w: 26, s: 22, a: 4, d: 7, g: 10, h: 11, b: 5, y: 28,
+  KP_8: 96, KP_2: 90, KP_4: 92, KP_6: 94, KP_0: 98, KP_Decimal: 99, KP_Divide: 84, KP_Enter: 88,
+  Home: 74, End: 77, Delete: 76, Next: 78, Insert: 73, Pause: 72, Print: 70, Scroll_Lock: 71,
+};
+
+// The engine's button index (SDID_* in OpenBOR's openbor.h) for each of our buttons.
+// Attack2-4, screenshot and escape keep the engine's own values.
+export const SDID_BY_BUTTON: Record<Button, number> = {
+  up: 0,
+  down: 1,
+  left: 2,
+  right: 3,
+  attack: 4,
+  jump: 8,
+  special: 9,
+  start: 10,
+};
+
+export function scancodeOf(keysym: string): number {
+  const code = SCANCODES[keysym];
+  if (code === undefined) throw new Error(`No scancode known for key "${keysym}".`);
+  return code;
+}
 
 export function isPlayerSlot(value: unknown): value is PlayerSlot {
   return typeof value === 'number' && (PLAYER_SLOTS as readonly number[]).includes(value);
