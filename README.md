@@ -71,14 +71,16 @@ with remote players using controllers, OpenBOR rooms run on the server
   the host allows it. With a watcher delay, watchers get neither the players'
   voice nor their video during play. In Realm Battle team games, players can
   also join their side's private voice channel; it's audio only, and the next
-  game gives the side a new one.
+  game gives the side a new one. Works in Chrome, Firefox and Safari, on
+  desktop and phone; if joining stalls, you get an error you can retry after
+  20 seconds rather than "Joining…" for ever.
 - **Transcripts** (optional; with `WHISPER_URL`). When the host turns them on,
   what people say in voice appears in the chat as "said" lines, with a clear
   notice for everyone in voice. Only the text is kept, never the audio. The
   admin can switch them off for the whole server.
 - **Your settings.** Microphone, speakers and camera (pick one when you have
   several, with a level meter, a test sound and a preview), your password and
-  the theme.
+  the theme. Changing your password signs you out on your other devices.
 - **A room layout that gets out of the way.** The top bar, players, watchers
   and side panel each expand, shrink or hide; Default, Focus and Social
   layouts; your layout is remembered per game. During a game the players
@@ -228,7 +230,8 @@ npm run demo             # demo data into DATABASE_URL (--remove to take it out)
 CI (`.github/workflows/ci.yml`) runs the typecheck, unit tests, build, the
 end-to-end and browser tests against a real Postgres, loads and removes the
 demo data, audits runtime dependencies and scans for secrets; a second job
-builds the image and runs it with compose. A `v*` tag publishes a multi-arch
+builds the image, runs it with compose and LiveKit, and runs the voice, video
+and camera-table tests in Chromium, Firefox and WebKit (Safari's engine). A `v*` tag publishes a multi-arch
 image to `ghcr.io/chrisnock-personal/playhall` once CI has passed on that
 commit.
 
