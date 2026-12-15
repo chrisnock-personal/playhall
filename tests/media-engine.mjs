@@ -30,11 +30,14 @@ export async function launchWithFakeMedia(extraChromiumArgs = []) {
     return { browser, contextOptions: { permissions: ['camera', 'microphone'] } };
   }
   if (engine === 'firefox') {
-    // A fake microphone and camera without asking, and sound may play at once.
+    // A fake microphone and camera without asking, and sound and video may
+    // play at once, also in a window that isn't in front (each test person
+    // has their own window, and only one is in front at a time).
     const browser = await firefox.launch({ firefoxUserPrefs: {
       'media.navigator.streams.fake': true,
       'media.navigator.permission.disabled': true,
       'media.autoplay.default': 0,
+      'media.block-autoplay-until-in-foreground': false,
     } });
     return { browser, contextOptions: {} };
   }
