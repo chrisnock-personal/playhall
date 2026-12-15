@@ -184,6 +184,11 @@ the engine or a game is committed.
    then send key lines on stdin.
 
 Needs `Xvfb`, `xdotool` and `pactl` (PulseAudio or PipeWire) installed.
+The engine is always started on X11 on the runner's own display: the runner sets
+`SDL_VIDEODRIVER=x11` and `DISPLAY=<OPENBOR_DISPLAY>`, and removes `WAYLAND_DISPLAY`
+and `WAYLAND_SOCKET` from the engine's environment. Without that, SDL on a
+Wayland desktop opens the game window (and plays its sound) on the real desktop
+instead of drawing into Xvfb.
 Optional: `OPENBOR_DISPLAY`, `OPENBOR_WIDTH`/`OPENBOR_HEIGHT`, `OPENBOR_ARGS`,
 and `OPENBOR_STREAM=1`. `OPENBOR_STREAM=1` also needs `gst-launch-1.0` with the
 GStreamer plugins listed below.

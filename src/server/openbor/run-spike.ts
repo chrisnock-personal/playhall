@@ -18,6 +18,7 @@ import {
   xvfbCommand,
   engineCommand,
   keyCommand,
+  childEnv,
   GAME_DIRS,
   SAVE_FILE,
   type Command,
@@ -55,7 +56,7 @@ function prepareGameDir(dir: string): void {
 
 function sendKeyAsync(command: Command): Promise<void> {
   return new Promise((resolve) => {
-    execFile(command.file, command.args, { env: { ...process.env, ...command.env } }, (err) => {
+    execFile(command.file, command.args, { env: childEnv(command) }, (err) => {
       if (err) console.error(`xdotool: ${err.message}`);
       resolve();
     });
@@ -87,7 +88,7 @@ function fail(message: string): void {
 function startChild(name: string, command: Command, onError: (err: Error) => void): ChildProcess {
   const child = spawn(command.file, command.args, {
     cwd: command.cwd,
-    env: { ...process.env, ...command.env },
+    env: childEnv(command),
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   child.on('error', onError);

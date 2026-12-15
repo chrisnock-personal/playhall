@@ -50,8 +50,22 @@ export interface Command {
   file: string;
   args: string[];
   env?: Record<string, string>;
+  // Variables to remove from the inherited environment (env only adds or replaces).
+  unsetEnv?: string[];
   cwd?: string;
 }
+
+// The environment a child gets: the parent's, minus unsetEnv, plus env.
+export function childEnv(command: Command, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...base };
+  for (const name of command.unsetEnv ?? []) delete out[name];
+  return { ...out, ...command.env };
+}
+
+// On a Wayland desktop SDL picks Wayland over X11 and opens the engine's window
+// (and its sound) on the real desktop instead of drawing into the runner's Xvfb.
+// So the engine is forced onto X11 and cannot see the Wayland socket.
+export const WAYLAND_VARS = ['WAYLAND_DISPLAY', 'WAYLAND_SOCKET'];
 
 export function xvfbCommand(config: Pick<SpikeConfig, 'display' | 'width' | 'height'>): Command {
   return {
@@ -81,7 +95,8 @@ export function engineCommand(config: SpikeConfig, sink?: string): Command {
   return {
     file: config.engineBin,
     args: config.engineArgs,
-    env: { DISPLAY: config.display, ...engineAudioEnv(sink) },
+    env: { DISPLAY: config.display, SDL_VIDEODRIVER: 'x11', ...engineAudioEnv(sink) },
+    unsetEnv: WAYLAND_VARS,
     cwd: config.gameDir,
   };
 }
