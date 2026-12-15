@@ -11,6 +11,7 @@
 // the layout presets and room rules work, and the leaderboard and stats
 // pages render. Fails on any page error.
 import { chromium, firefox, webkit } from 'playwright';
+import { MUTE_CHROMIUM_ARGS, MUTE_FIREFOX_PREFS } from './mute.mjs';
 import assert from 'node:assert/strict';
 
 const base = (process.argv[2] ?? 'http://localhost:8450').replace(/\/$/, '');
@@ -40,10 +41,11 @@ const { room } = await api('/rooms', { name: 'Browser test', gameId: 'chess', ho
 const LAUNCH = {
   chromium: {
     ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
-    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    args: [...MUTE_CHROMIUM_ARGS, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   },
   firefox: {
     firefoxUserPrefs: {
+      ...MUTE_FIREFOX_PREFS,
       'media.navigator.streams.fake': true,
       'media.navigator.permission.disabled': true,
     },
