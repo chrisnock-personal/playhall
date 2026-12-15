@@ -20,9 +20,11 @@ one shared kit of boards, pieces, cards, chips and dice
 ([docs/games.md](docs/games.md)), plus the **camera table** for any real
 board game on your own table. Every game is a plug-in with its own
 seats, rules and board, and the room around it stays the same. Rooms have voice
-and video (self-hosted LiveKit) and optional transcripts. Next: sharing a game running on your own PC
-with remote players using controllers, OpenBOR rooms run on the server
-([docs/openbor.md](docs/openbor.md)), and web-game plug-ins. See
+and video (self-hosted LiveKit) and optional transcripts. Under way: OpenBOR rooms run on the server, and
+the engine's picture and sound can already be streamed into a room, off by
+default ([docs/openbor.md](docs/openbor.md),
+[the engine menu in a room](docs/screenshots/openbor-room.png)). Next: sharing a game running
+on your own PC with remote players using controllers, and web-game plug-ins. See
 [docs/design.md](docs/design.md).
 
 **More: the [project overview](https://github.com/chrisnock-personal/project-overviews/tree/main/playhall)**, with the whole tour in pictures.
@@ -226,6 +228,9 @@ NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://localhost:8450
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/transcripts.mjs https://localhost:8450   # speech to said lines (needs LiveKit and WHISPER_URL)
 npm run demo             # demo data into DATABASE_URL (--remove to take it out)
 ```
+
+The test and screenshot browsers start muted in Chromium and Firefox, so a
+test run plays nothing on your speakers; WebKit isn't muted yet (#177).
 
 CI (`.github/workflows/ci.yml`) runs the typecheck, unit tests, build, the
 end-to-end and browser tests against a real Postgres, loads and removes the
