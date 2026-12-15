@@ -42,7 +42,7 @@ export function SeatsPanel({ state, onCycle, onExpand, stage, game, voice, video
             : canSit(true) ? <button className="free-dot big" aria-label={`Sit here: ${s.label}`} title="Sit here" onClick={() => send({ t: 'sit', seat: s.id })}>+</button>
             : <span className="free-dot big">+</span>;
           return (
-            <div key={s.id} className="seat-mini" title={`${s.label}: ${s.name ?? 'free'}`}>
+            <div key={s.id} className="seat-mini" data-seat={s.id} title={`${s.label}: ${s.name ?? 'free'}`}>
               {s.userId ? <VideoTile voice={voice} channel="table" id={s.userId} name={s.name ?? '?'} fallback={avatar} className="mini" /> : avatar}
               <span className="seat-mini-label">{s.label}</span>
               {game?.seatExtra?.(stage, s.id)}

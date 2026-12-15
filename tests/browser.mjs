@@ -34,8 +34,8 @@ const host = await api('/auth/register', { username: `br_${id}`, password: 'brow
 const { room } = await api('/rooms', { name: 'Browser test', gameId: 'chess', hostSeat: 'white', listed: false, gameConfig: { initialSeconds: 300, incrementSeconds: 3 } }, host.token);
 
 // Fake microphone and camera (a beep and a test pattern), allowed without
-// asking: Chromium by flags, Firefox by preferences. WebKit has no fake
-// devices, so its run leaves media alone.
+// asking: Chromium by flags, Firefox by preferences, and WebKit by granting
+// the context the camera and microphone (its mock devices, #10).
 const LAUNCH = {
   chromium: {
     ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
@@ -49,12 +49,12 @@ const LAUNCH = {
   },
   webkit: {},
 };
-const fakeDevices = engine !== 'webkit';
+const contextOptions = engine === 'webkit' ? { permissions: ['camera', 'microphone'] } : {};
 const browser = await ENGINES[engine].launch(LAUNCH[engine]);
 console.log(`browser: ${engine} ${browser.version()}`);
 const errors = [];
 async function open(session, viewport = { width: 1280, height: 900 }) {
-  const ctx = await browser.newContext({ viewport, ignoreHTTPSErrors: true });
+  const ctx = await browser.newContext({ viewport, ignoreHTTPSErrors: true, ...contextOptions });
   if (session) await ctx.addInitScript((s) => localStorage.setItem('playhall.session', JSON.stringify(s)), session);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -168,8 +168,7 @@ try {
   // Settings: choose a microphone and camera, see the level move and the
   // camera preview, and the choice is remembered.
   const secure = base.startsWith('https:') || /localhost|127\.0\.0\.1/.test(base);
-  if (!fakeDevices) console.log(`skipped: device settings (${engine} can't fake a microphone and camera)`);
-  if (secure && fakeDevices) {
+  if (secure) {
     const sp = await open({ token: host.token, user: host.user });
     await sp.goto(`${base}/#/settings`);
     // With the fake-UI flag permission is already granted, so the list fills
@@ -179,8 +178,9 @@ try {
     await listed().catch(async () => { await sp.getByRole('button', { name: 'Allow microphone and camera' }).click(); await listed(); });
     await sp.waitForFunction(() => document.querySelectorAll('#dev-audioinput option').length > 1);
     const mics = await sp.locator('#dev-audioinput option').allInnerTexts();
-    // Chromium names its fake devices "Fake ..."; Firefox's have other names.
+    // Chromium names its fake devices "Fake ..." and WebKit "Mock ..."; Firefox's have other names.
     if (engine === 'chromium') assert.ok(mics.some((m) => /fake/i.test(m)), `fake microphones listed: ${mics}`);
+    if (engine === 'webkit') assert.ok(mics.some((m) => /mock/i.test(m)), `mock microphones listed: ${mics}`);
     // A click first, as a person would: some browsers hold audio back until then.
     await sp.locator('.settings-page h1').click();
     const meter = sp.waitForFunction(() => Number(document.querySelector('.mic-meter')?.getAttribute('aria-valuenow')) > 0, null, { timeout: 8000 });
@@ -203,13 +203,15 @@ try {
     await shot(sp, 'settings-devices');
     if (several) {
       await sp.reload();
-      await sp.waitForFunction(() => document.querySelectorAll('#dev-audioinput option').length > 1);
+      // Safari lists the devices again only once the page asks for them: the Allow step.
+      await sp.waitForSelector('.devices');
+      await listed().catch(async () => { await sp.getByRole('button', { name: 'Allow microphone and camera' }).click(); await listed(); });
       // The browser may give the device a new id after a reload: it's found again by name.
       assert.equal(await sp.locator('#dev-audioinput option:checked').innerText(), secondName, 'the chosen microphone is remembered');
     } else console.log(`skipped: remembering a second microphone (${engine} fakes only one)`);
   }
 
-  console.log(`PASS (${engine}): a game on the real board, chat, layouts, room rules, a phone watcher, the result card, a private room, leaderboards and stats${fakeDevices ? ', and device settings' : ''}`);
+  console.log(`PASS (${engine}): a game on the real board, chat, layouts, room rules, a phone watcher, the result card, a private room, leaderboards and stats, and device settings`);
 } finally {
   await browser.close();
 }

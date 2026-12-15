@@ -1,7 +1,7 @@
-import { chromium } from 'playwright';
+import { engine, launchWithFakeMedia } from './media-engine.mjs';
 import WebSocket from 'ws';
 // Video in rooms, with fake cameras (needs a server with LiveKit, --profile media):
-//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/video.mjs https://host:8450
+//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/video.mjs https://host:8450 [chromium|webkit]
 // A player turns the camera on and the other player sees it playing on that
 // seat card (and a watcher in the gallery sees it too); a watcher can't send
 // video until the host allows it, then shows in the gallery strip; turning the
@@ -15,9 +15,10 @@ const a = await api('/auth/register', { username: `vidtest_a${id}`, password: 'v
 const pat = await api('/auth/guest', { displayName: 'Pat' });
 const vic = await api('/auth/guest', { displayName: 'Vic' });
 const { room } = await api('/rooms', { name: 'Video test', gameId: 'fourinarow', hostSeat: 'amber', listed: false, gameConfig: {} }, a.token);
-const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+const { browser: b, contextOptions } = await launchWithFakeMedia();
+console.log(`browser: ${engine} ${b.version()}`);
 const errors = [];
-const open = async (s) => { const c = await b.newContext({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true }); await c.addInitScript((x) => localStorage.setItem('playhall.session', JSON.stringify(x)), s); const p = await c.newPage(); p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); await p.goto(`${base}/#/r/${room.code}`); await p.waitForSelector('.voice-dock'); return p; };
+const open = async (s) => { const c = await b.newContext({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true, ...contextOptions }); await c.addInitScript((x) => localStorage.setItem('playhall.session', JSON.stringify(x)), s); const p = await c.newPage(); p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); await p.goto(`${base}/#/r/${room.code}`); await p.waitForSelector('.voice-dock'); return p; };
 /** A <video> matching the selector is actually playing frames. */
 const playing = (p, sel, timeout = 20000) => p.waitForFunction((s) => {
   const v = document.querySelector(s);
@@ -82,14 +83,16 @@ assert.ok(await gone(pp, `.gallery-tile[data-user="${vic.user.id}"] video`), 'pl
 hs.send(JSON.stringify({ t: 'settings', settings: { watcherDelay: 15 } }));
 await new Promise((r) => setTimeout(r, 400));
 hs.send(JSON.stringify({ t: 'start' }));
-assert.ok(await gone(wp, '.seat-card video'), 'delayed watchers don’t see the players live');
-assert.ok(await playing(pp, '.seat-card[data-seat="amber"] video'), 'players still see each other');
+// During play the seats panel folds to its compact column (the roomier
+// layout), so these look at either view of a seat: card or mini.
+assert.ok(await gone(wp, '[data-seat] video'), 'delayed watchers don’t see the players live');
+assert.ok(await playing(pp, '[data-seat="amber"] video'), 'players still see each other');
 
 // The host turns the camera off again.
 await hp.click(camOff);
-assert.ok(await gone(pp, '.seat-card[data-seat="amber"] video'), 'turning the camera off clears the tile');
+assert.ok(await gone(pp, '[data-seat="amber"] video'), 'turning the camera off clears the tile');
 hs.close();
 assert.deepEqual(errors, [], 'no errors in the browser');
 await b.close();
 await fetch(`${base}/api/rooms/${room.code}`, { method: 'DELETE', headers: { authorization: `Bearer ${a.token}` } });
-console.log('PASS: video on seat cards and in the gallery, with the host’s rule and the delay rule');
+console.log(`PASS (${engine}): video on seat cards and in the gallery, with the host’s rule and the delay rule`);

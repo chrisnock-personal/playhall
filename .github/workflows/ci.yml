@@ -106,10 +106,37 @@ jobs:
         run: node scripts/smoke.mjs https://localhost:8450
         env:
           NODE_TLS_REJECT_UNAUTHORIZED: '0'
-      - name: Voice, both ways, in two browsers with fake microphones
-        run: |
-          npx playwright install --with-deps chromium
-          node tests/voice.mjs https://localhost:8450
+      - name: Browsers for the media tests (Chromium, and WebKit for Safari, #10)
+        id: media-browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: Voice, both ways, in two browsers with fake microphones (Chromium)
+        run: node tests/voice.mjs https://localhost:8450 chromium
+        env:
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      - name: Video on seat cards and in the gallery (Chromium)
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: node tests/video.mjs https://localhost:8450 chromium
+        env:
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      - name: The camera table, with a phone as the table camera (Chromium)
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: node tests/cameratable.mjs https://localhost:8450 chromium
+        env:
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      # Safari's engine: the same three, run even if a Chromium one failed.
+      - name: Voice (WebKit)
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: node tests/voice.mjs https://localhost:8450 webkit
+        env:
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      - name: Video (WebKit)
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: node tests/video.mjs https://localhost:8450 webkit
+        env:
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      - name: The camera table, with an iPhone-sized phone camera (WebKit)
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: node tests/cameratable.mjs https://localhost:8450 webkit
         env:
           NODE_TLS_REJECT_UNAUTHORIZED: '0'
       - name: The certificate survives recreating the container

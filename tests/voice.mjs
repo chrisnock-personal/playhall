@@ -1,8 +1,8 @@
-import { chromium } from 'playwright';
+import { engine, launchWithFakeMedia } from './media-engine.mjs';
 import WebSocket from 'ws';
 // Two browsers with fake microphones join a room's voice at the table and
 // check each hears the other (needs a server with LiveKit, --profile media).
-//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/voice.mjs https://host:8450
+//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/voice.mjs https://host:8450 [chromium|webkit]
 import assert from 'node:assert/strict';
 const base = (process.argv[2] ?? 'https://localhost:8450').replace(/\/$/, '');
 const api = async (path, body, token) => { const r = await fetch(`${base}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }); const d = await r.json(); if (!r.ok) throw new Error(path + ' ' + d.error); return d; };
@@ -10,9 +10,10 @@ const id = Math.random().toString(36).slice(2, 7);
 const a = await api('/auth/register', { username: `vtest_a${id}`, password: 'voice-test-password', displayName: 'Sam' });
 const w = await api('/auth/guest', { displayName: 'Vic' });
 const { room } = await api('/rooms', { name: 'Voice test', gameId: 'fourinarow', hostSeat: 'amber', listed: false, gameConfig: {} }, a.token);
-const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+const { browser: b, contextOptions } = await launchWithFakeMedia();
+console.log(`browser: ${engine} ${b.version()}`);
 const errors = [];
-const open = async (s) => { const c = await b.newContext({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true }); await c.addInitScript((x) => localStorage.setItem('playhall.session', JSON.stringify(x)), s); const p = await c.newPage(); p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); await p.goto(`${base}/#/r/${room.code}`); await p.waitForSelector('.voice-dock'); return p; };
+const open = async (s) => { const c = await b.newContext({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true, ...contextOptions }); await c.addInitScript((x) => localStorage.setItem('playhall.session', JSON.stringify(x)), s); const p = await c.newPage(); p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); await p.goto(`${base}/#/r/${room.code}`); await p.waitForSelector('.voice-dock'); return p; };
 const hp = await open({ token: a.token, user: a.user });
 const wp = await open({ token: w.token, user: w.user });
 await hp.getByRole('button', { name: /Join voice: Table/ }).click();
@@ -63,4 +64,4 @@ ps.close(); hs.close();
 assert.deepEqual(errors, [], 'no errors in the browser');
 await b.close();
 await fetch(`${base}/api/rooms/${room.code}`, { method: 'DELETE', headers: { authorization: `Bearer ${a.token}` } });
-console.log('PASS: voice at the table, both ways');
+console.log(`PASS (${engine}): voice at the table, both ways`);

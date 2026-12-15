@@ -1,6 +1,6 @@
-import { chromium } from 'playwright';
+import { engine, launchWithFakeMedia } from './media-engine.mjs';
 // The camera table, end to end with fake cameras (needs a server with LiveKit, --profile media):
-//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://host:8450
+//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://host:8450 [chromium|webkit]
 // The host makes a camera table room ("Catan ..." for 3), a second browser
 // with no account opens the host's table camera link (phone-sized) and starts
 // the camera, and its picture plays on the stage for a player and a watcher
@@ -22,17 +22,25 @@ const sam = await api('/auth/register', { username: `ct_sam${id}`, password: 'ca
 const kai = await api('/auth/register', { username: `ct_kai${id}`, password: 'camera-table-password', displayName: 'Kai' });
 const vic = await api('/auth/guest', { displayName: 'Vic' });
 
-const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+const { browser: b, contextOptions } = await launchWithFakeMedia();
+console.log(`browser: ${engine} ${b.version()}`);
 const errors = [];
 const watchErrors = (p) => { p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); };
-const { room } = await api('/rooms', { name: 'Camera table test', gameId: 'cameratable', hostSeat: 'amber', listed: false, ranked: true, gameConfig: { name: gameName, seats: 3, playersScore: true } }, sam.token);
+// Listed: a name board leaves out games from private (unlisted) rooms (#151).
+const { room } = await api('/rooms', { name: 'Camera table test', gameId: 'cameratable', hostSeat: 'amber', listed: true, ranked: true, gameConfig: { name: gameName, seats: 3, playersScore: true } }, sam.token);
 assert.equal(room.seats.length, 3, 'three seats, as picked');
 assert.equal(room.configLabel, `${gameName} · 3 seats`);
 // A camera table needs its game's name.
 assert.equal((await call('POST', '/rooms', { name: 'x', gameId: 'cameratable', gameConfig: { name: '  ', seats: 2 } }, sam.token)).status, 400);
 
+// At this width the chat folds into a rail once play starts (the roomier
+// layout, under 1600 px): open the tab from the rail, or pick it when it's full.
+const openChat = async (p, name) => {
+  if (await p.locator('.side-panel.rail').count()) await p.click(`.rail-btn[title="${name}"]`);
+  await p.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+};
 const open = async (s) => {
-  const c = await b.newContext({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true });
+  const c = await b.newContext({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true, ...contextOptions });
   await c.addInitScript((x) => localStorage.setItem('playhall.session', JSON.stringify(x)), s);
   const p = await c.newPage();
   watchErrors(p);
@@ -72,7 +80,7 @@ assert.equal((await call('GET', `/rooms/${room.code}`, null, key)).status, 401, 
 await hp.locator('.ct-link').getByRole('button', { name: 'Close' }).click();
 
 // The phone: no account, phone-sized, opens the link and taps Start.
-const phoneCtx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true });
+const phoneCtx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true, ...contextOptions });
 const phone = await phoneCtx.newPage();
 watchErrors(phone);
 await phone.goto(link);
@@ -100,12 +108,13 @@ await kp.waitForSelector('.ct-turn.mine');
 // Dice: Kai rolls 2d6 (the default); everyone sees it, and it's in the table chat.
 await kp.getByRole('button', { name: 'Roll 2d6' }).click();
 await wp.waitForSelector('.ct-roll');
-await wp.getByRole('tab', { name: /^Table/ }).click();
+await openChat(wp, 'Table');
 await wp.locator('li.sys', { hasText: /^Kai rolled \d \+ \d = \d+ \(2d6\)$/ }).first().waitFor({ timeout: 10000 });
 // A d20 too, built from the picker.
 await kp.getByRole('button', { name: 'Clear' }).click();
 await kp.getByRole('button', { name: 'Add a d20' }).click();
 await kp.getByRole('button', { name: 'Roll d20' }).click();
+await openChat(hp, 'Table');
 await hp.locator('li.sys', { hasText: /^Kai rolled \d+ \(d20\)$/ }).first().waitFor({ timeout: 10000 });
 assert.equal(await wp.getByRole('button', { name: /^Roll/ }).count(), 0, 'watchers can’t roll');
 
@@ -158,4 +167,4 @@ await b.close();
 const unexpected = errors.filter((e) => !/livekit|websocket|disconnect|signal/i.test(e));
 assert.deepEqual(unexpected, [], 'no errors in the browser');
 await fetch(`${base}/api/rooms/${room.code}`, { method: 'DELETE', headers: { authorization: `Bearer ${sam.token}` } });
-console.log('PASS: camera table: the phone as table camera for a player and a watcher, turns, dice, score pad, an agreed result filed by name');
+console.log(`PASS (${engine}): camera table: the phone as table camera for a player and a watcher, turns, dice, score pad, an agreed result filed by name`);
