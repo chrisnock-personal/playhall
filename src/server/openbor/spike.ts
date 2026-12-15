@@ -4,6 +4,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { appNameFor } from './audio';
 
 export const SPIKE_FLAG = 'PLAYHALL_OPENBOR_SPIKE';
 
@@ -49,8 +50,22 @@ export interface Command {
   file: string;
   args: string[];
   env?: Record<string, string>;
+  // Variables to remove from the inherited environment (env only adds or replaces).
+  unsetEnv?: string[];
   cwd?: string;
 }
+
+// The environment a child gets: the parent's, minus unsetEnv, plus env.
+export function childEnv(command: Command, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...base };
+  for (const name of command.unsetEnv ?? []) delete out[name];
+  return { ...out, ...command.env };
+}
+
+// On a Wayland desktop SDL picks Wayland over X11 and opens the engine's window
+// (and its sound) on the real desktop instead of drawing into the runner's Xvfb.
+// So the engine is forced onto X11 and cannot see the Wayland socket.
+export const WAYLAND_VARS = ['WAYLAND_DISPLAY', 'WAYLAND_SOCKET'];
 
 export function xvfbCommand(config: Pick<SpikeConfig, 'display' | 'width' | 'height'>): Command {
   return {
@@ -61,15 +76,27 @@ export function xvfbCommand(config: Pick<SpikeConfig, 'display' | 'width' | 'hei
 
 // With an audio sink the engine plays its sound into it (PULSE_SINK picks the
 // sink for SDL's PulseAudio driver). Without one it stays silent on the dummy driver.
+// The app name is one per runner: the sound server remembers which sink an app's
+// stream went to by app name, so a shared name would send the next engine onto
+// another runner's sink. SDL takes the name from SDL_AUDIO_DEVICE_APP_NAME; the
+// PulseAudio client library reads PULSE_PROP as a fallback.
 export function engineAudioEnv(sink?: string): Record<string, string> {
-  return sink ? { SDL_AUDIODRIVER: 'pulseaudio', PULSE_SINK: sink } : { SDL_AUDIODRIVER: 'dummy' };
+  if (!sink) return { SDL_AUDIODRIVER: 'dummy' };
+  const appName = appNameFor(sink);
+  return {
+    SDL_AUDIODRIVER: 'pulseaudio',
+    PULSE_SINK: sink,
+    SDL_AUDIO_DEVICE_APP_NAME: appName,
+    PULSE_PROP: `application.name=${appName}`,
+  };
 }
 
 export function engineCommand(config: SpikeConfig, sink?: string): Command {
   return {
     file: config.engineBin,
     args: config.engineArgs,
-    env: { DISPLAY: config.display, ...engineAudioEnv(sink) },
+    env: { DISPLAY: config.display, SDL_VIDEODRIVER: 'x11', ...engineAudioEnv(sink) },
+    unsetEnv: WAYLAND_VARS,
     cwd: config.gameDir,
   };
 }

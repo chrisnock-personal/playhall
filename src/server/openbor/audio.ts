@@ -14,6 +14,13 @@ import type { Stoppable } from './session';
 const execFileAsync = promisify(execFile);
 export const PACTL_TIMEOUT_MS = 5000;
 const ROUTE_INTERVAL_MS = 250;
+// The engine opens its stream shortly after it starts, and until it is moved its
+// sound plays on the host's default sink. So the first moments are watched
+// closely, then the steady rate takes over.
+const ROUTE_STARTUP_MS = 2000;
+const ROUTE_STARTUP_INTERVAL_MS = 50;
+// With no stream from the engine after this long, say so once (see routeProcess).
+const ROUTE_SILENT_NOTICE_MS = 10_000;
 
 const DISPLAY = /^:\d+$/;
 const MODULE_ID = /^\d+$/;
@@ -114,6 +121,53 @@ export function sinkModules(listing: string, sink: string): SinkModule[] {
   return found;
 }
 
+// The app name that one runner's engine announces to the sound server. The
+// server's stream-restore remembers a stream's sink by app name, so with one name
+// shared by every runner, an engine could start straight onto another runner's
+// sink. One name per display keeps each runner's memory its own.
+export function appNameFor(sink: string): string {
+  return sink.replace(/_/g, '-');
+}
+
+// One sink in the long `pactl list sinks` form, with the module that loaded it.
+// (The short form names a driver, not the module, on PipeWire.)
+export interface SinkEntry {
+  index: string;
+  name: string;
+  ownerModule: string; // '' when the sound server does not say
+}
+
+export function parseSinks(listing: string): SinkEntry[] {
+  const sinks: SinkEntry[] = [];
+  let current: SinkEntry | null = null;
+  for (const line of listing.split('\n')) {
+    const start = /^Sink #(\d+)/.exec(line);
+    if (start) {
+      current = { index: start[1], name: '', ownerModule: '' };
+      sinks.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const name = /^\s+Name: (\S+)/.exec(line);
+    if (name) current.name = name[1];
+    const owner = /^\s+Owner Module: (\d+)/.exec(line);
+    if (owner) current.ownerModule = owner[1];
+  }
+  return sinks;
+}
+
+// How long to wait before the next routing pass: quick at the start (the engine's
+// first stream is the one that would otherwise play on the host's speakers),
+// steady afterwards.
+export function routeDelayMs(elapsedMs: number, steadyMs: number = ROUTE_INTERVAL_MS): number {
+  return elapsedMs < ROUTE_STARTUP_MS ? Math.min(ROUTE_STARTUP_INTERVAL_MS, steadyMs) : steadyMs;
+}
+
+// The command to give the person who must remove an untagged sink by hand.
+export function untaggedRemoval(moduleId: string): string {
+  return `${unloadSinkCommand(moduleId).file} ${unloadSinkCommand(moduleId).args.join(' ')}`;
+}
+
 // Whether a process is still running. Signal 0 sends nothing; EPERM means the
 // process exists but belongs to someone else, so it still counts as alive.
 export function isProcessAlive(pid: number): boolean {
@@ -130,9 +184,17 @@ export function streamsToMove(inputs: SinkInput[], pid: number, sinkIndex: strin
   return inputs.filter((input) => input.pid === String(pid) && input.sink !== sinkIndex).map((input) => input.index);
 }
 
+export interface RouteHooks {
+  // pactl worked again after a run of failures.
+  onRecovered?: () => void;
+  // Called once if no stream from the process has appeared after silentAfterMs.
+  onNoStream?: () => void;
+  silentAfterMs?: number;
+}
+
 // Creates and removes one runner's null sink. load() rejects when pactl fails,
-// the monitor doesn't show up, or another running runner already owns this
-// display's sink; callers then refuse audio capture.
+// the monitor doesn't show up, or another runner may be using this display's
+// sink; callers then refuse audio capture.
 export class NullSink implements Stoppable {
   readonly name: string;
   readonly monitor: string;
@@ -150,16 +212,27 @@ export class NullSink implements Stoppable {
   }
 
   // The display's sink is named after the display, so a sink with this name is
-  // only ever loaded by a runner on that display. Two runners on one display
-  // can't both be up (Xvfb refuses the second), so the rule is:
+  // only ever loaded by a runner on that display. The rules:
   //  - a same-name sink whose owner is still running is left alone and this
   //    runner refuses to load a duplicate;
-  //  - a same-name sink whose owner has stopped (or was never tagged) is removed.
+  //  - a same-name sink with no owner tag is left alone too: nothing says whether
+  //    it is in use, so this runner refuses and prints the command to remove it;
+  //  - a same-name sink whose owner has stopped is removed;
+  //  - two runners that start at the same moment can both pass the checks above
+  //    before either has loaded. After loading, each looks again, and the one
+  //    whose module has the higher number backs off and unloads only its own.
   async load(): Promise<void> {
     const owners = sinkModules(await this.pactl(['list', 'short', 'modules']), this.name);
     const live = owners.find((owner) => owner.ownerPid !== null && isProcessAlive(owner.ownerPid));
     if (live) {
       throw new Error(`The audio sink ${this.name} belongs to a runner that is still running (pid ${live.ownerPid}).`);
+    }
+    const untagged = owners.filter((owner) => owner.ownerPid === null);
+    if (untagged.length > 0) {
+      const commands = untagged.map((owner) => untaggedRemoval(owner.id)).join(' and ');
+      throw new Error(
+        `The audio sink ${this.name} has no owner tag, so it may be in use and was not removed. If it is stale, run: ${commands}`,
+      );
     }
     for (const stale of owners) {
       const unload = unloadSinkCommand(stale.id);
@@ -167,40 +240,95 @@ export class NullSink implements Stoppable {
     }
     const load = loadSinkCommand(this.name, this.ownerPid);
     this.moduleId = parseModuleId(await this.pactl(load.args));
+    await this.yieldToEarlierRunner();
     if (!hasSource(await this.pactl(['list', 'short', 'sources']), this.monitor)) {
       await this.stop();
       throw new Error(`The audio sink ${this.name} did not appear.`);
     }
   }
 
+  // The same-moment case: another module with this sink's name loaded around the
+  // same time. Module numbers only go up, so both runners agree on who was first.
+  // The later one unloads its own module and refuses; the earlier one carries on.
+  private async yieldToEarlierRunner(): Promise<void> {
+    if (this.moduleId === null) return;
+    const mine = Number(this.moduleId);
+    const others = sinkModules(await this.pactl(['list', 'short', 'modules']), this.name).filter((m) => m.id !== this.moduleId);
+    for (const other of others) {
+      if (other.ownerPid !== null && !isProcessAlive(other.ownerPid)) {
+        // A stopped runner's sink that appeared since the first look.
+        await this.pactl(unloadSinkCommand(other.id).args);
+        continue;
+      }
+      if (Number(other.id) < mine) {
+        await this.stop();
+        throw new Error(
+          `Another runner started on this display at the same moment and loaded the audio sink ${this.name} first.`,
+        );
+      }
+    }
+  }
+
   // Keeps a process's audio on this sink until stop(). SDL connects to the
   // host's default sink by name and ignores PULSE_SINK, and it can open its
   // stream late or open a new one, so this watches rather than trying once.
+  // A pactl call that fails is reported through onError (once per run of
+  // failures with the same message) and tried again on the next pass; only
+  // stop() ends the loop.
   // onMove is called with the count each time streams are moved. Resolves with
   // the total moved when the sink stops.
   async routeProcess(
     pid: number,
     onMove?: (moved: number) => void,
     intervalMs = ROUTE_INTERVAL_MS,
+    onError?: (message: string) => void,
+    hooks: RouteHooks = {},
   ): Promise<number> {
-    const sinkIndex = await this.indexOf();
+    const started = Date.now();
+    const silentAfterMs = hooks.silentAfterMs ?? ROUTE_SILENT_NOTICE_MS;
+    let sinkIndex: string | null = null;
     let total = 0;
+    let lastFailure: string | null = null;
+    let seenStream = false;
+    let noticed = false;
     while (!this.closing) {
-      const pending = streamsToMove(parseSinkInputs(await this.pactl(['list', 'sink-inputs'])), pid, sinkIndex);
-      for (const index of pending) {
-        await this.pactl(['move-sink-input', index, this.name]);
-        total++;
+      try {
+        sinkIndex ??= await this.indexOf();
+        const inputs = parseSinkInputs(await this.pactl(['list', 'sink-inputs']));
+        if (inputs.some((input) => input.pid === String(pid))) seenStream = true;
+        const pending = streamsToMove(inputs, pid, sinkIndex);
+        for (const index of pending) {
+          await this.pactl(['move-sink-input', index, sinkIndex]);
+          total++;
+        }
+        if (pending.length > 0) onMove?.(pending.length);
+        if (lastFailure !== null) {
+          lastFailure = null;
+          hooks.onRecovered?.();
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (message !== lastFailure) onError?.(message);
+        lastFailure = message;
       }
-      if (pending.length > 0) onMove?.(pending.length);
-      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      if (!seenStream && !noticed && Date.now() - started >= silentAfterMs) {
+        noticed = true;
+        hooks.onNoStream?.();
+      }
+      const elapsed = Date.now() - started;
+      await new Promise((resolve) => setTimeout(resolve, routeDelayMs(elapsed, intervalMs)));
     }
     return total;
   }
 
+  // This runner's own sink, found by the module that loaded it, so a second sink
+  // with the same name (from a runner that started at the same moment) is never
+  // picked by mistake.
   private async indexOf(): Promise<string> {
-    const line = (await this.pactl(['list', 'short', 'sinks'])).split('\n').find((row) => row.split('\t')[1] === this.name);
-    if (!line) throw new Error(`The audio sink ${this.name} is not listed.`);
-    return line.split('\t')[0];
+    const sinks = parseSinks(await this.pactl(['list', 'sinks']));
+    const mine = sinks.find((sink) => sink.name === this.name && (this.moduleId === null || sink.ownerModule === this.moduleId));
+    if (!mine) throw new Error(`The audio sink ${this.name} is not listed.`);
+    return mine.index;
   }
 
   async stop(): Promise<void> {

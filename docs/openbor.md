@@ -200,12 +200,13 @@ the engine or a game is committed.
    then send key lines on stdin.
 
 Needs `Xvfb`, `xdotool` and `pactl` (PulseAudio or PipeWire) installed.
-
-On a Wayland desktop, SDL picks Wayland even without `WAYLAND_DISPLAY` and the
-engine opens on the real screen, so the virtual one stays black (the log shows
-the desktop's size, e.g. 3840x2160, instead of 640x480). Until the engine
-command sets it, start the runner with `SDL_VIDEODRIVER=x11` (and
-`WAYLAND_DISPLAY` unset). A server with no desktop is not affected.
+The engine is always started on X11 on the runner's own display: the runner sets
+`SDL_VIDEODRIVER=x11` and `DISPLAY=<OPENBOR_DISPLAY>`, and removes `WAYLAND_DISPLAY`
+and `WAYLAND_SOCKET` from the engine's environment. Without that, SDL on a
+Wayland desktop picks Wayland even with `WAYLAND_DISPLAY` unset, opens the game
+window (and plays its sound) on the real desktop instead of drawing into Xvfb,
+and the virtual screen stays black (the log shows the desktop's size, e.g.
+3840x2160, instead of 640x480). A server with no desktop is not affected.
 Optional: `OPENBOR_DISPLAY`, `OPENBOR_WIDTH`/`OPENBOR_HEIGHT`, `OPENBOR_ARGS`,
 and `OPENBOR_STREAM=1`. `OPENBOR_STREAM=1` also needs `gst-launch-1.0` with the
 GStreamer plugins listed below.
@@ -219,11 +220,42 @@ GStreamer plugins listed below.
   input (usually the microphone). The sink is removed when the runner stops.
   The sink is tagged with the runner's pid. A second runner on the same display
   never removes a sink whose runner is still running: it refuses audio capture
-  instead. It removes a same-name sink only when that runner has stopped (or the
-  sink has no tag).
+  instead. A same-name sink with no tag (loaded by hand, or by the first
+  version of the spike) is left alone too, because nothing says whether it is in
+  use: the runner refuses audio capture and prints the
+  `pactl unload-module <id>` command to run if the sink is stale. It removes a
+  same-name sink only when the runner that tagged it has stopped.
+  Two runners that start on one display at the same moment can both pass those
+  checks before either has loaded a sink. After loading, each looks again: the
+  runner whose sink module has the higher number unloads only its own module
+  and refuses audio capture, and the other keeps the sink. (Xvfb refuses the
+  second runner on the display anyway, so this only closes the short gap before
+  that.) The runner finds its own sink by the module that loaded it, so a second
+  sink with the same name is never picked, and it moves streams by the sink's
+  number, not its name.
   SDL connects to the host's default sink by name and ignores `PULSE_SINK`, so
   the runner moves the engine's stream onto its sink, and keeps it there, while
-  the runner runs. There is a brief moment at start before that move.
+  the runner runs. A `pactl` call that fails during this (a timeout, say) is
+  logged and the next pass tries again; routing only ends when the runner
+  stops. For the first 2 seconds it checks every 50 ms, then every 250 ms, so
+  the time the engine's sound plays on the host's default sink is short. It is
+  not zero: that first stream can play for a moment before it is moved.
+- **Stream memory:** the sound server remembers which sink an app's stream was
+  moved to, by app name. With one name for every runner, the next engine could
+  open straight onto another runner's sink and bleed into that room's capture.
+  So each engine gets its own app name, `playhall-openbor-<N>`
+  (`SDL_AUDIO_DEVICE_APP_NAME`, with `PULSE_PROP=application.name=...` as a
+  fallback), and the memory for one runner never points at another's sink. A
+  later engine on the same display is also remembered onto its own sink.
+  Checked on the laptop with a test player (a stream with the same app name went
+  straight onto the sink it had been moved to); not yet checked with the engine
+  itself, which is not installed there.
+- **Routing matches only the engine's own process id.** That is right: nothing
+  else on the host is moved. But if the engine is ever started through a
+  wrapper that forks rather than execs, no stream will match and the capture
+  will be silent (no microphone: it fails safe). If no stream from the engine has
+  appeared after 10 seconds, the runner says so once; a silent game also
+  triggers it, so it is a hint rather than an error.
 - If the sink can't be created, the runner refuses audio capture: the engine
   stays silent, no capture starts, and video still runs. Xvfb or the engine
   failing to start stops the runner.

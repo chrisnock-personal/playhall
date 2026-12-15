@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { spikeEnabled, spikeConfigFromEnv, xvfbCommand, engineCommand, keyCommand, GAME_DIRS, SAVE_FILE } from './spike';
+import { spikeEnabled, spikeConfigFromEnv, xvfbCommand, engineCommand, keyCommand, childEnv, GAME_DIRS, SAVE_FILE } from './spike';
 
 test('the OpenBOR spike is off unless the flag is set', () => {
   assert.equal(spikeEnabled({}), false);
@@ -52,7 +52,52 @@ test('commands never go through a shell and target the virtual display', () => {
 test('with an audio sink the engine plays into it; without one it stays on the silent driver', () => {
   const config = { display: ':99', width: 640, height: 480, engineBin: '/opt/openbor', engineArgs: [], gameDir: '/tmp/game' };
   const withSink = engineCommand(config, 'playhall_openbor_99').env;
-  assert.deepEqual(withSink, { DISPLAY: ':99', SDL_AUDIODRIVER: 'pulseaudio', PULSE_SINK: 'playhall_openbor_99' });
+  assert.deepEqual(withSink, {
+    DISPLAY: ':99',
+    SDL_VIDEODRIVER: 'x11',
+    SDL_AUDIODRIVER: 'pulseaudio',
+    PULSE_SINK: 'playhall_openbor_99',
+    SDL_AUDIO_DEVICE_APP_NAME: 'playhall-openbor-99',
+    PULSE_PROP: 'application.name=playhall-openbor-99',
+  });
   const silent = engineCommand(config).env;
-  assert.deepEqual(silent, { DISPLAY: ':99', SDL_AUDIODRIVER: 'dummy' });
+  assert.deepEqual(silent, { DISPLAY: ':99', SDL_VIDEODRIVER: 'x11', SDL_AUDIODRIVER: 'dummy' });
+});
+
+test('each runner\'s engine announces its own app name, so the sound server\'s memory never points one at another\'s sink', () => {
+  const config = { display: ':99', width: 640, height: 480, engineBin: '/opt/openbor', engineArgs: [], gameDir: '/tmp/game' };
+  const one = engineCommand(config, 'playhall_openbor_1').env;
+  const two = engineCommand(config, 'playhall_openbor_2').env;
+  assert.notEqual(one?.SDL_AUDIO_DEVICE_APP_NAME, two?.SDL_AUDIO_DEVICE_APP_NAME);
+  assert.notEqual(one?.PULSE_PROP, two?.PULSE_PROP);
+  assert.equal(engineCommand(config).env?.SDL_AUDIO_DEVICE_APP_NAME, undefined, 'no sink, no app name');
+});
+
+test('the engine is forced onto X11 on the runner display and never sees Wayland', () => {
+  const config = { display: ':142', width: 640, height: 480, engineBin: '/opt/openbor', engineArgs: [], gameDir: '/tmp/game' };
+  for (const sink of [undefined, 'playhall_openbor_142']) {
+    const command = engineCommand(config, sink);
+    // A Wayland desktop, as on the laptop: its display and the engine's inherited DISPLAY point at the real screen.
+    const inherited = {
+      WAYLAND_DISPLAY: 'wayland-0',
+      WAYLAND_SOCKET: '7',
+      DISPLAY: ':0',
+      XDG_SESSION_TYPE: 'wayland',
+      PATH: '/usr/bin',
+    };
+    const env = childEnv(command, inherited);
+    assert.equal(env.WAYLAND_DISPLAY, undefined, 'the Wayland display is dropped');
+    assert.equal('WAYLAND_DISPLAY' in env, false, 'dropped, not set to an empty value');
+    assert.equal(env.WAYLAND_SOCKET, undefined);
+    assert.equal(env.DISPLAY, ':142', "the runner's Xvfb display, not the desktop's");
+    assert.equal(env.SDL_VIDEODRIVER, 'x11');
+    assert.equal(env.PATH, '/usr/bin', 'the rest of the environment is kept');
+  }
+});
+
+test('childEnv leaves the parent environment alone and lets env win', () => {
+  const base = { A: '1', B: '2' };
+  const out = childEnv({ file: 'x', args: [], env: { B: '3' }, unsetEnv: ['A'] }, base);
+  assert.deepEqual(out, { B: '3' });
+  assert.deepEqual(base, { A: '1', B: '2' });
 });
