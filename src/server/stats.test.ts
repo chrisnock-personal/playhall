@@ -2,7 +2,7 @@
 // a stand-in database that records the queries.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardNameOf, boardNames, nameFilter, recordGame } from './stats';
+import { boardNameOf, boardNames, leaderboard, nameFilter, recordGame } from './stats';
 import type { Db } from './db';
 import type { FinishedGame } from './rooms/room';
 import { DEFAULT_SETTINGS } from '../shared/protocol';
@@ -38,7 +38,7 @@ test('a camera table result is filed under its typed name, grouped case-insensit
   assert.equal(inserts.length, 2);
   for (const q of inserts) assert.deepEqual(q.params.slice(-2), ['CATAN', 'catan']);
   const board = queries.find((q) => /FROM game_results r JOIN users/.test(q.sql))!;
-  assert.deepEqual(board.params, ['cameratable', 'catan'], 'standings among Catan games only');
+  assert.deepEqual(board.params, ['cameratable', 'catan', true], 'standings among Catan games only, the room’s own private games included');
   const h2h = queries.find((q) => /opponent_id = \$3/.test(q.sql))!;
   assert.equal(h2h.params[3], 'catan');
   assert.equal(standings?.players.find((p) => p.userId === 'u1')?.points, 3);
@@ -64,4 +64,18 @@ test('leaderboard tabs leave out names typed in private rooms (GH #149)', async 
   assert.match(q.sql, /JOIN games g ON g\.id = r\.game_row_id/, 'each result is checked against its game');
   assert.match(q.sql, /NOT COALESCE\(g\.private, false\)/, 'private-room results are left out');
   assert.equal(q.params[0], 'cameratable');
+});
+
+test('a name leaderboard leaves out private-room games, as the name tabs do (GH #151)', async () => {
+  const { db, queries } = fakeDb();
+  await leaderboard(db, 'cameratable', 'all', nameFilter('SECRET catan') ?? null);
+  const named = queries.find((x) => /FROM game_results r/.test(x.sql))!;
+  assert.match(named.sql, /LEFT JOIN games g ON g\.id = r\.game_row_id/, 'each result is checked against its game');
+  assert.match(named.sql, /g\.private IS FALSE/, 'private-room results are left out');
+  assert.deepEqual(named.params, ['cameratable', 'secret catan', false]);
+
+  queries.length = 0;
+  await leaderboard(db, 'cameratable', 'all');
+  const main = queries.find((x) => /FROM game_results r/.test(x.sql))!;
+  assert.deepEqual(main.params, ['cameratable', null, false], 'the main board is unchanged');
 });

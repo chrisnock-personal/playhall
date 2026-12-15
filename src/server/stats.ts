@@ -86,8 +86,9 @@ export async function recordGame(db: Db, g: FinishedGame, endedAt = new Date()):
   }
   if (g.result.aborted) return null;
 
-  // A camera table game's standings are among games of the same name.
-  const standings = g.counted ? await leaderboard(db, g.rec.gameId, 'all', board.key) : null;
+  // A camera table game's standings are among games of the same name. The
+  // room's own players see them, so they include private games (GH #151).
+  const standings = g.counted ? await leaderboard(db, g.rec.gameId, 'all', board.key, true) : null;
   const all = standings ? [...standings.ranked, ...standings.unranked] : [];
   let headToHead: LastResult['headToHead'] = null;
   if (g.counted && seats.length === 2) {
@@ -113,20 +114,25 @@ export async function recordGame(db: Db, g: FinishedGame, endedAt = new Date()):
 }
 
 /** Leaderboards: one game (or 'all'), and for games played under typed
- *  names, optionally one name (its key from nameKey()). */
-export async function leaderboard(db: Db, game: string, period: Period, name: string | null = null): Promise<LeaderboardResponse> {
+ *  names, optionally one name (its key from nameKey()). A name board leaves
+ *  out games from private rooms, the same rule as boardNames (GH #151), so a
+ *  guessed name can't reach them. includePrivate is for a room's own standings
+ *  after its game, shown to the people in it. */
+export async function leaderboard(db: Db, game: string, period: Period, name: string | null = null, includePrivate = false): Promise<LeaderboardResponse> {
   const { rows } = await db.query<Omit<LeaderboardRow, 'rank'>>(
     `SELECT r.user_id AS "userId", u.display_name AS name, count(*)::int AS played,
             count(*) FILTER (WHERE outcome = 'win')::int AS w,
             count(*) FILTER (WHERE outcome = 'draw')::int AS d,
             count(*) FILTER (WHERE outcome = 'loss')::int AS l,
             sum(points)::int AS points,
-            (array_agg(outcome ORDER BY ended_at DESC))[1:5] AS form
+            (array_agg(r.outcome ORDER BY r.ended_at DESC))[1:5] AS form
        FROM game_results r JOIN users u ON u.id = r.user_id
-      WHERE r.counted AND ($1 = 'all' OR r.game_id = $1) AND ($2::text IS NULL OR r.game_key = $2) AND r.ended_at >= ${SINCE[period]}
+       LEFT JOIN games g ON g.id = r.game_row_id
+      WHERE r.counted AND ($1 = 'all' OR r.game_id = $1) AND r.ended_at >= ${SINCE[period]}
+        AND ($2::text IS NULL OR (r.game_key = $2 AND ($3::boolean OR g.private IS FALSE)))
       GROUP BY r.user_id, u.display_name
       ORDER BY points DESC, sum(points)::float / count(*) DESC, w DESC, name`,
-    [game, name]);
+    [game, name, includePrivate]);
   const ranked: LeaderboardRow[] = [];
   const unranked: LeaderboardRow[] = [];
   for (const r of rows) {
