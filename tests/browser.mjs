@@ -10,14 +10,12 @@
 // the real board, chat at the table, a watcher opens the room on a phone,
 // the layout presets and room rules work, and the leaderboard and stats
 // pages render. Fails on any page error.
-import { chromium, firefox, webkit } from 'playwright';
-import { MUTE_CHROMIUM_ARGS, MUTE_FIREFOX_PREFS } from './mute.mjs';
+import { ENGINES, launchMuted } from './mute.mjs';
 import assert from 'node:assert/strict';
 
 const base = (process.argv[2] ?? 'http://localhost:8450').replace(/\/$/, '');
 const engine = (process.argv[3] ?? process.env.BROWSER ?? 'chromium').toLowerCase();
-const ENGINES = { chromium, firefox, webkit };
-if (!ENGINES[engine]) throw new Error(`Unknown browser ${engine}: use chromium, firefox or webkit`);
+if (!ENGINES.includes(engine)) throw new Error(`Unknown browser ${engine}: use chromium, firefox or webkit`);
 const out = process.env.SHOTS_DIR;
 
 async function api(path, body, token) {
@@ -37,15 +35,15 @@ const { room } = await api('/rooms', { name: 'Browser test', gameId: 'chess', ho
 
 // Fake microphone and camera (a beep and a test pattern), allowed without
 // asking: Chromium by flags, Firefox by preferences, and WebKit by granting
-// the context the camera and microphone (its mock devices, #10).
+// the context the camera and microphone (its mock devices, #10). launchMuted()
+// adds the mute, and refuses WebKit outside CI unless it's on a null sink.
 const LAUNCH = {
   chromium: {
     ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
-    args: [...MUTE_CHROMIUM_ARGS, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   },
   firefox: {
     firefoxUserPrefs: {
-      ...MUTE_FIREFOX_PREFS,
       'media.navigator.streams.fake': true,
       'media.navigator.permission.disabled': true,
     },
@@ -53,7 +51,7 @@ const LAUNCH = {
   webkit: {},
 };
 const contextOptions = engine === 'webkit' ? { permissions: ['camera', 'microphone'] } : {};
-const browser = await ENGINES[engine].launch(LAUNCH[engine]);
+const browser = await launchMuted(engine, LAUNCH[engine]);
 console.log(`browser: ${engine} ${browser.version()}`);
 const errors = [];
 async function open(session, viewport = { width: 1280, height: 900 }) {

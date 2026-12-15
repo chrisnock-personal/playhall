@@ -229,8 +229,16 @@ NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/transcripts.mjs https://localhost:8450
 npm run demo             # demo data into DATABASE_URL (--remove to take it out)
 ```
 
-The test and screenshot browsers start muted in Chromium and Firefox, so a
-test run plays nothing on your speakers; WebKit isn't muted yet (#177).
+Every test and screenshot browser starts through `launchMuted()` in
+`tests/mute.mjs`, so a test run plays nothing on your speakers: Chromium and
+Firefox are muted, and a unit test fails if any other file imports Playwright
+or starts a browser. WebKit has no mute switch, so outside CI it refuses to
+start unless `WEBKIT_NULL_SINK` names a null sink to play into:
+
+```sh
+pactl load-module module-null-sink sink_name=playhall_test
+WEBKIT_NULL_SINK=playhall_test node tests/browser.mjs http://localhost:8450 webkit
+```
 
 CI (`.github/workflows/ci.yml`) runs the typecheck, unit tests, build, the
 end-to-end and browser tests against a real Postgres, loads and removes the
