@@ -714,6 +714,10 @@ button.pile:not(:disabled) { cursor: pointer; } button.pile:not(:disabled):hover
 .video-tile.mini.speaking { box-shadow: 0 0 0 3px #3FB3A2; overflow: visible; }
 .video-tile.mini video { border-radius: 50%; }
 .video-tile.mini .cam-badge { display: none; }
+/* An OpenBOR game's picture over the stage (under the result card, coach and turn banner): whole frame, sharp pixels, not mirrored. */
+.game-screen { position: absolute; inset: 0; z-index: 5; background: #000; display: flex; align-items: center; justify-content: center; }
+.game-screen video { object-fit: contain; image-rendering: pixelated; transform: none; }
+.game-screen-wait { color: #bbb; }
 .cam-badge { position: absolute; top: 6px; left: 6px; padding: 1px 7px; border-radius: 999px; background: rgba(192, 57, 43, .9); color: #fff; font-size: 10px; font-weight: 700; }
 .cam-live { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: #E07A6E; }
 .cam-live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #E0453A; }

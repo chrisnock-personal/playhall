@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TrackSource } from 'livekit-server-sdk';
-import { CAMERA_PREFIX, cameraPermission, cameraToken, mediaPermission, mediaRoomName, mediaToken, publishSources } from './media';
+import { CAMERA_PREFIX, MediaSync, cameraPermission, cameraToken, gamePermission, gameToken, mediaPermission, mediaRoomName, mediaToken, publishSources } from './media';
 import { Auth } from './auth';
 
 const cfg = { url: 'http://livekit:7880', apiKey: 'key', apiSecret: 'x'.repeat(32) };
@@ -68,4 +68,48 @@ test('table camera links: tied to the room and device, and not a session', () =>
   assert.equal(auth.verifyCameraKey(42), null);
   const p = JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString());
   assert.ok(p.exp - p.iat <= 12 * 3600, 'works for a games night at most');
+});
+
+test('a game runner’s token: sends only its screen and the game’s sound to the table; hears and sees nothing', async () => {
+  const jwt = await gameToken(cfg, { code: 'GAM123', runner: '97' });
+  const body = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
+  assert.equal(body.sub, 'openbor:97');
+  assert.equal(body.name, 'The game');
+  assert.equal(body.video.room, 'GAM123:table', 'never the gallery');
+  assert.equal(body.video.canSubscribe, false);
+  assert.equal(body.video.canPublish, true);
+  assert.deepEqual(body.video.canPublishSources, ['screen_share', 'screen_share_audio'], 'no microphone, no camera');
+  assert.equal(body.video.canPublishData, false, 'it only reads the players’ buttons');
+  assert.equal(body.video.canUpdateOwnMetadata, false);
+  assert.deepEqual(gamePermission(), {
+    canSubscribe: false, canPublish: true, canPublishSources: [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO], canPublishData: false,
+  });
+});
+
+test('a game runner’s name is checked before a token is made', async () => {
+  await assert.rejects(gameToken(cfg, { code: 'GAM123', runner: '' }));
+  await assert.rejects(gameToken(cfg, { code: 'GAM123', runner: '97:gallery' }));
+  await assert.rejects(gameToken(cfg, { code: 'GAM123', runner: 'x'.repeat(33) }));
+});
+
+test('room sync keeps a game runner at the table and removes it anywhere else', async () => {
+  const calls: string[] = [];
+  const present: Record<string, string[]> = { 'GAM123:table': ['openbor:97', 'u1'], 'GAM123:gallery': ['openbor:98'] };
+  const fake = {
+    listParticipants: async (room: string) => (present[room] ?? []).map((identity) => ({ identity })),
+    removeParticipant: async (room: string, id: string) => { calls.push(`remove ${id} from ${room}`); },
+    updateParticipant: async (room: string, id: string) => { calls.push(`update ${id} in ${room}`); },
+    deleteRoom: async () => undefined,
+  };
+  const sync = new MediaSync(cfg);
+  (sync as unknown as { client: typeof fake }).client = fake;
+  const room = {
+    rec: { code: 'GAM123', seats: {}, game: { status: 'playing' }, settings: {}, tableCamera: null },
+    voiceGeneration: () => null,
+    teamVoiceChannels: () => [],
+    voiceRight: () => ({ listen: true, talk: true, video: false }),
+    isTableCamera: () => false,
+  };
+  await (sync as unknown as { apply(code: string, r: typeof room): Promise<void> }).apply('GAM123', room);
+  assert.deepEqual(calls.sort(), ['remove openbor:98 from GAM123:gallery', 'update u1 in GAM123:table']);
 });

@@ -2,8 +2,8 @@
 // game's picture and sound. It sends RTP (H.264 video, Opus audio) over
 // localhost UDP. The sound is read from the runner's own audio sink (its
 // .monitor, see audio.ts), never from the default input (usually the microphone).
-// Not published to LiveKit yet, and not wired into the server: the LiveKit
-// publisher is the next step and will read these ports.
+// rawCaptureCommand (below) is the other form: raw frames on pipes for the
+// LiveKit publisher (publish.ts, OPENBOR_LIVEKIT=1). Not wired into the server.
 
 import type { Command, SpikeConfig } from './spike';
 
@@ -89,6 +89,102 @@ export function captureCommand(config: StreamConfig, width: number, height: numb
     `port=${config.audioPort}`,
   ];
   return { file: 'gst-launch-1.0', args: ['-e', ...video, ...audio] };
+}
+
+// ---- raw capture for the LiveKit publisher (publish.ts) ----------------
+// LiveKit encodes the picture and sound itself, so the publisher wants raw
+// frames: I420 video on file descriptor 3 and 48 kHz stereo 16-bit sound on
+// file descriptor 4 of the gst-launch process (the spawner opens both as
+// pipes). Stdout is left alone because gst-launch prints its status there.
+
+export const RAW_VIDEO_FD = 3;
+export const RAW_AUDIO_FD = 4;
+export const RAW_AUDIO = { rate: 48000, channels: 2 } as const;
+
+export interface RawCaptureConfig {
+  display: string;
+  fps: number; // 1-60
+  audioDevice: string; // the runner's sink monitor, as for captureCommand
+}
+
+/** Bytes in one I420 frame: a full-size luma plane and two quarter-size chroma planes. */
+export function i420Size(width: number, height: number): number {
+  return width * height + 2 * Math.ceil(width / 2) * Math.ceil(height / 2);
+}
+
+export function rawCaptureCommand(config: RawCaptureConfig, width: number, height: number): Command {
+  if (!Number.isInteger(config.fps) || config.fps < 1 || config.fps > 60) throw new Error('fps must be a whole number from 1 to 60.');
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 16 || height < 16 || width > 1920 || height > 1080) {
+    throw new Error('The picture must be from 16x16 to 1920x1080.');
+  }
+  if (!config.audioDevice) {
+    throw new Error('Audio capture needs the runner\'s sink monitor (e.g. playhall_openbor_99.monitor). Refusing to capture the default input.');
+  }
+  if (!DEVICE_NAME.test(config.audioDevice)) {
+    throw new Error('audioDevice must be a sink monitor: a name ending in .monitor, with letters, digits and . _ : - only.');
+  }
+  const video = [
+    'ximagesrc',
+    `display-name=${config.display}`,
+    'use-damage=false',
+    '!',
+    `video/x-raw,width=${width},height=${height},framerate=${config.fps}/1`,
+    '!',
+    'videoconvert',
+    '!',
+    `video/x-raw,format=I420,width=${width},height=${height}`,
+    '!',
+    'queue',
+    'max-size-buffers=2',
+    'leaky=downstream', // a slow reader drops old frames instead of adding delay
+    '!',
+    'fdsink',
+    `fd=${RAW_VIDEO_FD}`,
+    'sync=false',
+  ];
+  const audio = [
+    'pulsesrc',
+    `device=${config.audioDevice}`,
+    'buffer-time=40000', // microseconds: keep the sound close to the picture
+    'latency-time=10000',
+    '!',
+    'audioconvert',
+    '!',
+    'audioresample',
+    '!',
+    `audio/x-raw,format=S16LE,layout=interleaved,rate=${RAW_AUDIO.rate},channels=${RAW_AUDIO.channels}`,
+    '!',
+    'queue',
+    '!',
+    'fdsink',
+    `fd=${RAW_AUDIO_FD}`,
+    'sync=false',
+  ];
+  return { file: 'gst-launch-1.0', args: ['-q', '-e', ...video, ...audio] };
+}
+
+/** Cuts a byte stream into fixed-size frames (pipes deliver arbitrary chunks). */
+export class FrameCutter {
+  private parts: Buffer[] = [];
+  private held = 0;
+  constructor(readonly size: number) {
+    if (!Number.isInteger(size) || size <= 0) throw new Error('Frame size must be a positive whole number.');
+  }
+
+  /** Adds a chunk and returns every whole frame now complete, oldest first. */
+  push(chunk: Buffer): Buffer[] {
+    this.parts.push(chunk);
+    this.held += chunk.length;
+    if (this.held < this.size) return [];
+    const all = Buffer.concat(this.parts, this.held);
+    const frames: Buffer[] = [];
+    let at = 0;
+    for (; at + this.size <= all.length; at += this.size) frames.push(all.subarray(at, at + this.size));
+    const rest = all.subarray(at);
+    this.parts = rest.length ? [Buffer.from(rest)] : [];
+    this.held = rest.length;
+    return frames;
+  }
 }
 
 // The capture is for the screen the engine draws on, so it uses the spike's size.
