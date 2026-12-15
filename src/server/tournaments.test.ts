@@ -100,10 +100,10 @@ test('a knockout from entries to a winner: rooms opened with both players seated
   const final = t.rounds[1][0];
   await finish(final.room!, final.b);
   assert.equal(t.status, 'done');
-  assert.equal(ts.view(t).winner?.id, final.b);
+  assert.equal(ts.view(t, 'org').winner?.id, final.b);
   // Later games in a decided room change nothing.
   await finish(final.room!, final.a);
-  assert.equal(ts.view(t).winner?.id, final.b);
+  assert.equal(ts.view(t, 'org').winner?.id, final.b);
 });
 
 test('round robin: draws count half, the organiser can settle a match, the table at the end', async () => {
@@ -122,7 +122,7 @@ test('round robin: draws count half, the organiser can settle a match, the table
   }
   assert.equal(t.status, 'done');
   assert.equal(t.rounds.length, 3);
-  const table = ts.view(t).standings;
+  const table = ts.view(t, 'org').standings;
   assert.equal(table.reduce((n, s) => n + s.points, 0), 6, 'each round: a game (1 point between two) and a bye (1)');
 });
 
@@ -168,7 +168,7 @@ test('a table tournament seats the whole table and scores by finishing place', a
   await finish(m.room!, null, { placings: [[table[0]], [table[1]], [table[2]]] });
   assert.equal(m.result, 'table');
   assert.equal(m.how, 'game');
-  const view = ts.view(t);
+  const view = ts.view(t, 'org');
   assert.equal(view.standings.find((s) => s.id === table[0])!.points, 3);
   assert.equal(view.standings.find((s) => s.id === table[1])!.points, 2);
   assert.equal(view.standings.find((s) => s.id === table[2])!.points, 1);
@@ -192,7 +192,7 @@ test('the organiser can settle a whole table by picking the winner', async () =>
   assert.equal(m.result, 'table');
   assert.equal(m.how, 'organiser');
   assert.equal(t.status, 'done');
-  const view = ts.view(t);
+  const view = ts.view(t, 'org');
   assert.equal(view.standings.find((s) => s.id === m.table![1])!.points, 3);
   assert.equal(view.winner?.id, m.table![1]);
 });
@@ -235,7 +235,7 @@ test('Spades pair entries sit as partners and a team win goes to the entry', asy
   const m = t.rounds[0][0];
   await finish(m.room!, null, { placings: [['a', 'a2'], ['b', 'b2']], teamWin: true });
   assert.deepEqual(m.placings, [[m.a], [m.b]]);
-  const view = ts.view(t);
+  const view = ts.view(t, 'org');
   assert.equal(view.standings.length, 2);
   assert.equal(view.standings[0].name, 'a & a2');
   assert.equal(view.standings[0].points, 3);
@@ -303,26 +303,26 @@ test('a pair is entered only once the partner accepts (GH #147)', async () => {
 
   assert.equal(await ts.enter(me('a'), t, true, me('a2')), 'invited');
   assert.equal(t.players.length, 0, 'naming a partner doesn’t enter them');
-  assert.deepEqual(ts.view(t).invites, [{ from: me('a'), to: me('a2') }]);
+  assert.deepEqual(ts.view(t, 'a').invites, [{ from: me('a'), to: me('a2') }]);
   assert.equal(ts.summaries('a2')[0].invited, true, 'the partner is told');
   assert.equal(ts.summaries('a2')[0].entered, false);
 
   await ts.decline(me('a2'), t, 'a');
-  assert.deepEqual(ts.view(t).invites, [], 'the partner can say no');
+  assert.deepEqual(ts.view(t, 'org').invites, [], 'the partner can say no');
   assert.equal(t.players.length, 0);
 
   await ts.enter(me('a'), t, true, me('a2'));
   assert.equal(await ts.enter(me('a2'), t, true, me('a')), 'entered', 'accepting enters the pair');
   assert.deepEqual(t.players, [{ ...me('a'), members: [me('a'), me('a2')] }]);
-  assert.deepEqual(ts.view(t).invites, []);
+  assert.deepEqual(ts.view(t, 'org').invites, []);
   await assert.rejects(ts.enter(me('c'), t, true, me('a2')), /already entered/, 'can’t name someone who’s already in');
 
   // Only one invite out at a time, and withdrawing takes it back.
   await ts.enter(me('d'), t, true, me('e'));
   await ts.enter(me('d'), t, true, me('f'));
-  assert.deepEqual(ts.view(t).invites.map((i) => i.to.id), ['f']);
+  assert.deepEqual(ts.view(t, 'd').invites.map((i) => i.to.id), ['f']);
   await ts.enter(me('d'), t, false);
-  assert.deepEqual(ts.view(t).invites, []);
+  assert.deepEqual(ts.view(t, 'org').invites, []);
 
   // An invite nobody accepted never gets anyone seated.
   await ts.enter(me('b'), t, true, me('b2'));
@@ -334,6 +334,19 @@ test('a pair is entered only once the partner accepts (GH #147)', async () => {
   assert.deepEqual(seated.sort(), ['a', 'a2', 'b', 'b2']);
   assert.ok(!seated.includes('victim'));
   // Swiss still takes late pairs in round 1 (#60), and still only if the partner accepts.
-  assert.deepEqual(ts.view(t).invites.map((i) => i.to.id), ['victim']);
+  assert.deepEqual(ts.view(t, 'x').invites.map((i) => i.to.id), ['victim']);
   assert.equal(t.players.length, 2);
+});
+
+test('pending pair invites are visible only to their sender and recipient (#151)', async () => {
+  const { ts } = fakes();
+  const t = await ts.create(me('org'), { name: 'Pairs', gameId: 'spades', format: 'swiss', rounds: 1, teamSize: 2, tableSize: 4 });
+  const first = { from: me('a'), to: me('a2') };
+  const second = { from: me('c'), to: me('c2') };
+  await ts.enter(first.from, t, true, first.to);
+  await ts.enter(second.from, t, true, second.to);
+
+  for (const viewer of ['a', 'a2']) assert.deepEqual(ts.view(t, viewer).invites, [first]);
+  for (const viewer of ['c', 'c2']) assert.deepEqual(ts.view(t, viewer).invites, [second]);
+  for (const viewer of ['org', 'outsider']) assert.deepEqual(ts.view(t, viewer).invites, []);
 });

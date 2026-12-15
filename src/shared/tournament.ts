@@ -276,7 +276,7 @@ export interface TournamentView {
   status: 'signup' | 'running' | 'done';
   players: TPlayer[];
   withdrawn: string[];
-  /** Pair entries waiting for the partner to accept (#147), while entries are open. */
+  /** Your own pair entries waiting for the partner to accept (#147), while entries are open. */
   invites: PairInvite[];
   rounds: (Match & { deadline: number | null })[][];
   standings: Standing[];

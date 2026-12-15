@@ -454,7 +454,7 @@ export class Tournaments {
     }
   }
 
-  view(t: T): TournamentView {
+  view(t: T, userId: string): TournamentView {
     const game = GAMES[t.gameId];
     const tbl = standings(t.config.format, t.players, t.rounds, t.config.placePoints);
     const done = t.status === 'done';
@@ -466,7 +466,9 @@ export class Tournaments {
     return {
       code: t.code, name: t.name, gameId: t.gameId, gameName: game?.name ?? t.gameId, organiser: t.organiser, config: t.config, status: t.status,
       players: t.players, rounds: t.rounds.map((r) => r.map((m) => ({ ...m, deadline: m.room && !m.result ? t.deadlines[m.room] ?? null : null }))),
-      withdrawn: t.withdrawn, invites: this.takesEntries(t) ? t.invites : [], standings: tbl, winner, createdAt: t.createdAt,
+      withdrawn: t.withdrawn,
+      invites: this.takesEntries(t) ? t.invites.filter((i) => i.from.id === userId || i.to.id === userId) : [],
+      standings: tbl, winner, createdAt: t.createdAt,
     };
   }
 
@@ -527,12 +529,12 @@ export function tournamentRoutes(opts: { auth: Auth; tournaments: Tournaments })
   r.get('/tournaments', auth.requireUser, (req, res) => { res.json({ tournaments: tournaments.summaries(req.user!.id) }); });
   r.post('/tournaments', auth.requireUser, async (req, res) => {
     if (req.user!.guest) { res.status(403).json({ error: 'Running a tournament needs an account' }); return; }
-    try { const t = await tournaments.create(who(req), req.body ?? {}); res.status(201).json({ tournament: tournaments.view(t) }); } catch (err) { fail(res, err); }
+    try { const t = await tournaments.create(who(req), req.body ?? {}); res.status(201).json({ tournament: tournaments.view(t, req.user!.id) }); } catch (err) { fail(res, err); }
   });
   r.get('/tournaments/:code', auth.requireUser, (req, res) => {
     const t = tournaments.get(String(req.params.code));
     if (!t) { res.status(404).json({ error: 'No such tournament' }); return; }
-    res.json({ tournament: tournaments.view(t) });
+    res.json({ tournament: tournaments.view(t, req.user!.id) });
   });
   r.post('/tournaments/:code/entry', auth.requireUser, async (req, res) => {
     const t = tournaments.get(String(req.params.code));
@@ -543,18 +545,18 @@ export function tournamentRoutes(opts: { auth: Auth; tournaments: Tournaments })
       const partner = id ? await tournaments.partner(id) : null;
       if (id && !partner) throw new Error('No such partner account');
       const outcome = await tournaments.enter(who(req), t, req.body?.entered !== false, partner ?? undefined);
-      res.json({ tournament: tournaments.view(t), outcome });
+      res.json({ tournament: tournaments.view(t, req.user!.id), outcome });
     } catch (err) { fail(res, err); }
   });
   r.post('/tournaments/:code/decline', auth.requireUser, async (req, res) => {
     const t = tournaments.get(String(req.params.code));
     if (!t) { res.status(404).json({ error: 'No such tournament' }); return; }
-    try { await tournaments.decline(who(req), t, String(req.body?.from ?? '')); res.json({ tournament: tournaments.view(t) }); } catch (err) { fail(res, err); }
+    try { await tournaments.decline(who(req), t, String(req.body?.from ?? '')); res.json({ tournament: tournaments.view(t, req.user!.id) }); } catch (err) { fail(res, err); }
   });
   r.post('/tournaments/:code/start', auth.requireUser, async (req, res) => {
     const t = tournaments.get(String(req.params.code));
     if (!t) { res.status(404).json({ error: 'No such tournament' }); return; }
-    try { await tournaments.start(who(req), t); res.json({ tournament: tournaments.view(t) }); } catch (err) { fail(res, err); }
+    try { await tournaments.start(who(req), t); res.json({ tournament: tournaments.view(t, req.user!.id) }); } catch (err) { fail(res, err); }
   });
   r.post('/tournaments/:code/award', auth.requireUser, async (req, res) => {
     const t = tournaments.get(String(req.params.code));
@@ -568,18 +570,18 @@ export function tournamentRoutes(opts: { auth: Auth; tournaments: Tournaments })
       const result = AWARD_RESULTS.find((x) => x === b.result);
       if (!result) throw new Error('Pick a valid result: a, b, draw or table');
       await tournaments.award(who(req), t, round, index, result, typeof b.winner === 'string' ? b.winner : undefined);
-      res.json({ tournament: tournaments.view(t) });
+      res.json({ tournament: tournaments.view(t, req.user!.id) });
     } catch (err) { fail(res, err); }
   });
   r.post('/tournaments/:code/withdraw', auth.requireUser, async (req, res) => {
     const t = tournaments.get(String(req.params.code));
     if (!t) { res.status(404).json({ error: 'No such tournament' }); return; }
-    try { await tournaments.withdraw(who(req), t, String(req.body?.playerId ?? '')); res.json({ tournament: tournaments.view(t) }); } catch (err) { fail(res, err); }
+    try { await tournaments.withdraw(who(req), t, String(req.body?.playerId ?? '')); res.json({ tournament: tournaments.view(t, req.user!.id) }); } catch (err) { fail(res, err); }
   });
   r.post('/tournaments/:code/more-time', auth.requireUser, async (req, res) => {
     const t = tournaments.get(String(req.params.code));
     if (!t) { res.status(404).json({ error: 'No such tournament' }); return; }
-    try { await tournaments.moreTime(who(req), t); res.json({ tournament: tournaments.view(t) }); } catch (err) { fail(res, err); }
+    try { await tournaments.moreTime(who(req), t); res.json({ tournament: tournaments.view(t, req.user!.id) }); } catch (err) { fail(res, err); }
   });
   return r;
 }
