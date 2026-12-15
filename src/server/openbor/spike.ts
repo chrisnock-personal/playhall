@@ -59,11 +59,17 @@ export function xvfbCommand(config: Pick<SpikeConfig, 'display' | 'width' | 'hei
   };
 }
 
-export function engineCommand(config: SpikeConfig): Command {
+// With an audio sink the engine plays its sound into it (PULSE_SINK picks the
+// sink for SDL's PulseAudio driver). Without one it stays silent on the dummy driver.
+export function engineAudioEnv(sink?: string): Record<string, string> {
+  return sink ? { SDL_AUDIODRIVER: 'pulseaudio', PULSE_SINK: sink } : { SDL_AUDIODRIVER: 'dummy' };
+}
+
+export function engineCommand(config: SpikeConfig, sink?: string): Command {
   return {
     file: config.engineBin,
     args: config.engineArgs,
-    env: { DISPLAY: config.display, SDL_AUDIODRIVER: 'dummy' },
+    env: { DISPLAY: config.display, ...engineAudioEnv(sink) },
     cwd: config.gameDir,
   };
 }
