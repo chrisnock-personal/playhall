@@ -4,6 +4,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { appNameFor } from './audio';
 
 export const SPIKE_FLAG = 'PLAYHALL_OPENBOR_SPIKE';
 
@@ -61,8 +62,19 @@ export function xvfbCommand(config: Pick<SpikeConfig, 'display' | 'width' | 'hei
 
 // With an audio sink the engine plays its sound into it (PULSE_SINK picks the
 // sink for SDL's PulseAudio driver). Without one it stays silent on the dummy driver.
+// The app name is one per runner: the sound server remembers which sink an app's
+// stream went to by app name, so a shared name would send the next engine onto
+// another runner's sink. SDL takes the name from SDL_AUDIO_DEVICE_APP_NAME; the
+// PulseAudio client library reads PULSE_PROP as a fallback.
 export function engineAudioEnv(sink?: string): Record<string, string> {
-  return sink ? { SDL_AUDIODRIVER: 'pulseaudio', PULSE_SINK: sink } : { SDL_AUDIODRIVER: 'dummy' };
+  if (!sink) return { SDL_AUDIODRIVER: 'dummy' };
+  const appName = appNameFor(sink);
+  return {
+    SDL_AUDIODRIVER: 'pulseaudio',
+    PULSE_SINK: sink,
+    SDL_AUDIO_DEVICE_APP_NAME: appName,
+    PULSE_PROP: `application.name=${appName}`,
+  };
 }
 
 export function engineCommand(config: SpikeConfig, sink?: string): Command {

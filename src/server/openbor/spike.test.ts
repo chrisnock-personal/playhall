@@ -52,7 +52,22 @@ test('commands never go through a shell and target the virtual display', () => {
 test('with an audio sink the engine plays into it; without one it stays on the silent driver', () => {
   const config = { display: ':99', width: 640, height: 480, engineBin: '/opt/openbor', engineArgs: [], gameDir: '/tmp/game' };
   const withSink = engineCommand(config, 'playhall_openbor_99').env;
-  assert.deepEqual(withSink, { DISPLAY: ':99', SDL_AUDIODRIVER: 'pulseaudio', PULSE_SINK: 'playhall_openbor_99' });
+  assert.deepEqual(withSink, {
+    DISPLAY: ':99',
+    SDL_AUDIODRIVER: 'pulseaudio',
+    PULSE_SINK: 'playhall_openbor_99',
+    SDL_AUDIO_DEVICE_APP_NAME: 'playhall-openbor-99',
+    PULSE_PROP: 'application.name=playhall-openbor-99',
+  });
   const silent = engineCommand(config).env;
   assert.deepEqual(silent, { DISPLAY: ':99', SDL_AUDIODRIVER: 'dummy' });
+});
+
+test('each runner\'s engine announces its own app name, so the sound server\'s memory never points one at another\'s sink', () => {
+  const config = { display: ':99', width: 640, height: 480, engineBin: '/opt/openbor', engineArgs: [], gameDir: '/tmp/game' };
+  const one = engineCommand(config, 'playhall_openbor_1').env;
+  const two = engineCommand(config, 'playhall_openbor_2').env;
+  assert.notEqual(one?.SDL_AUDIO_DEVICE_APP_NAME, two?.SDL_AUDIO_DEVICE_APP_NAME);
+  assert.notEqual(one?.PULSE_PROP, two?.PULSE_PROP);
+  assert.equal(engineCommand(config).env?.SDL_AUDIO_DEVICE_APP_NAME, undefined, 'no sink, no app name');
 });
