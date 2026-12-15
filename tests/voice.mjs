@@ -2,7 +2,7 @@ import { engine, launchWithFakeMedia } from './media-engine.mjs';
 import WebSocket from 'ws';
 // Two browsers with fake microphones join a room's voice at the table and
 // check each hears the other (needs a server with LiveKit, --profile media).
-//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/voice.mjs https://host:8450 [chromium|webkit]
+//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/voice.mjs https://host:8450 [chromium|firefox|webkit]
 import assert from 'node:assert/strict';
 const base = (process.argv[2] ?? 'https://localhost:8450').replace(/\/$/, '');
 const api = async (path, body, token) => { const r = await fetch(`${base}/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) }); const d = await r.json(); if (!r.ok) throw new Error(path + ' ' + d.error); return d; };

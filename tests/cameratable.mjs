@@ -1,6 +1,6 @@
 import { engine, launchWithFakeMedia } from './media-engine.mjs';
 // The camera table, end to end with fake cameras (needs a server with LiveKit, --profile media):
-//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://host:8450 [chromium|webkit]
+//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://host:8450 [chromium|firefox|webkit]
 // The host makes a camera table room ("Catan ..." for 3), a second browser
 // with no account opens the host's table camera link (phone-sized) and starts
 // the camera, and its picture plays on the stage for a player and a watcher
@@ -25,7 +25,13 @@ const vic = await api('/auth/guest', { displayName: 'Vic' });
 const { browser: b, contextOptions } = await launchWithFakeMedia();
 console.log(`browser: ${engine} ${b.version()}`);
 const errors = [];
-const watchErrors = (p) => { p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); };
+// Which page logged each error, so the phone's own can be told apart.
+const fromPage = [];
+const watchErrors = (p, who = 'room') => {
+  const add = (text) => { errors.push(text); fromPage.push(who); };
+  p.on('pageerror', (e) => add(String(e)));
+  p.on('console', (m) => { if (m.type() === 'error') add(m.text()); });
+};
 // Listed: a name board leaves out games from private (unlisted) rooms (#151).
 const { room } = await api('/rooms', { name: 'Camera table test', gameId: 'cameratable', hostSeat: 'amber', listed: true, ranked: true, gameConfig: { name: gameName, seats: 3, playersScore: true } }, sam.token);
 assert.equal(room.seats.length, 3, 'three seats, as picked');
@@ -82,7 +88,7 @@ await hp.locator('.ct-link').getByRole('button', { name: 'Close' }).click();
 // The phone: no account, phone-sized, opens the link and taps Start.
 const phoneCtx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true, ...contextOptions });
 const phone = await phoneCtx.newPage();
-watchErrors(phone);
+watchErrors(phone, 'phone');
 await phone.goto(link);
 await phone.getByRole('button', { name: 'Start the table camera' }).click();
 await phone.waitForSelector('.cam-page.live', { timeout: 20000 });
@@ -165,10 +171,13 @@ assert.equal((await call('POST', '/camera/token', { key })).status, 403, 'the ol
 
 await b.close();
 // The phone's disconnect is logged by LiveKit as an error; nothing else should be.
-// Cutting the phone off closes its data channels: WebKit logs that as
-// "DataChannel error ... User-Initiated Abort" and "closed unexpectedly".
-const unexpected = errors.filter((e, i) => !/livekit|websocket|disconnect|signal/i.test(e)
-  && !(i >= cutAt && /data ?channel/i.test(e) && /User-Initiated Abort|closed unexpectedly/.test(e)));
+// Cutting the phone off closes its data channels, and LiveKit on the phone
+// logs that as "DataChannel error ... User-Initiated Abort" and "data channel
+// ... closed unexpectedly" (WebKit and Firefox always, Chromium sometimes).
+// Only those, only on the phone's page, and only after the cut-off, are allowed.
+const cutOffNoise = (e, i) => i >= cutAt && fromPage[i] === 'phone'
+  && /data ?channel/i.test(e) && /User-Initiated Abort|closed unexpectedly/.test(e);
+const unexpected = errors.filter((e, i) => !/livekit|websocket|disconnect|signal/i.test(e) && !cutOffNoise(e, i));
 assert.deepEqual(unexpected, [], 'no errors in the browser');
 await fetch(`${base}/api/rooms/${room.code}`, { method: 'DELETE', headers: { authorization: `Bearer ${sam.token}` } });
 console.log(`PASS (${engine}): camera table: the phone as table camera for a player and a watcher, turns, dice, score pad, an agreed result filed by name`);

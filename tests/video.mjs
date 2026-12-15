@@ -1,7 +1,7 @@
 import { engine, launchWithFakeMedia } from './media-engine.mjs';
 import WebSocket from 'ws';
 // Video in rooms, with fake cameras (needs a server with LiveKit, --profile media):
-//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/video.mjs https://host:8450 [chromium|webkit]
+//   NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/video.mjs https://host:8450 [chromium|firefox|webkit]
 // A player turns the camera on and the other player sees it playing on that
 // seat card (and a watcher in the gallery sees it too); a watcher can't send
 // video until the host allows it, then shows in the gallery strip; turning the

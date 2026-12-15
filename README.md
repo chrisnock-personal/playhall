@@ -159,7 +159,9 @@ equivalent).
 Voice and video are optional: set the LiveKit values in `.env`, including
 `LIVEKIT_NODE_IP` (the address browsers reach this machine on), then start with
 `docker compose --profile media up -d --force-recreate`. Open TCP 7881 and UDP
-7882 if the machine's firewall blocks them.
+7882 if the machine's firewall blocks them. Use the machine's network address
+even when testing on the machine itself: with `127.0.0.1`, Chrome and Safari
+connect but Firefox can't.
 
 **Platform settings.** Admins get a "Platform" link in the top bar
 (`#/admin`): sign-ups and guests on or off, voice and video on or off, the

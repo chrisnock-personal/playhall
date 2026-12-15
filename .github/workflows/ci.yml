@@ -95,8 +95,11 @@ jobs:
       - name: Start Playhall with compose
         run: |
           printf 'POSTGRES_PASSWORD=ci-only-compose\nJWT_SECRET=ci-only-not-a-secret-0123456789abcdef0123456789\n' > .env
-          # Voice and video too: the LiveKit container, on this machine's address.
-          printf 'LIVEKIT_URL=http://livekit:7880\nLIVEKIT_API_KEY=playhall\nLIVEKIT_API_SECRET=ci-only-livekit-secret-0123456789abcdef\nLIVEKIT_NODE_IP=127.0.0.1\n' >> .env
+          # Voice and video too: the LiveKit container, on this machine's network
+          # address. Not 127.0.0.1: Firefox can't connect to a loopback address (#158).
+          node_ip=$(hostname -I | awk '{print $1}')
+          test -n "$node_ip"
+          printf 'LIVEKIT_URL=http://livekit:7880\nLIVEKIT_API_KEY=playhall\nLIVEKIT_API_SECRET=ci-only-livekit-secret-0123456789abcdef\nLIVEKIT_NODE_IP=%s\n' "$node_ip" >> .env
           docker compose build -q
           docker compose --profile media up -d
           for _ in $(seq 1 60); do curl -skf https://localhost:8450/api/health && break; sleep 2; done
@@ -106,9 +109,9 @@ jobs:
         run: node scripts/smoke.mjs https://localhost:8450
         env:
           NODE_TLS_REJECT_UNAUTHORIZED: '0'
-      - name: Browsers for the media tests (Chromium, and WebKit for Safari, #10)
+      - name: Browsers for the media tests (Chromium, WebKit for Safari #10, Firefox #158)
         id: media-browsers
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps chromium webkit firefox
       - name: Voice, both ways, in two browsers with fake microphones (Chromium)
         run: node tests/voice.mjs https://localhost:8450 chromium
         env:
@@ -124,6 +127,11 @@ jobs:
         env:
           NODE_TLS_REJECT_UNAUTHORIZED: '0'
       # Safari's engine: the same three, run even if a Chromium one failed.
+      # Sign-ups and guest sign-ins are limited to 20 a minute per address, and
+      # each engine's three tests use 9: a minute's pause keeps them apart.
+      - name: Pause for the sign-up limit before WebKit
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: sleep 61
       - name: Voice (WebKit)
         if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
         run: node tests/voice.mjs https://localhost:8450 webkit
@@ -137,6 +145,27 @@ jobs:
       - name: The camera table, with an iPhone-sized phone camera (WebKit)
         if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
         run: node tests/cameratable.mjs https://localhost:8450 webkit
+        env:
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      # Firefox: the same three (#158).
+      # Sign-ups and guest sign-ins are limited to 20 a minute per address, and
+      # each engine's three tests use 9: a minute's pause keeps them apart.
+      - name: Pause for the sign-up limit before Firefox
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: sleep 61
+      - name: Voice (Firefox)
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: node tests/voice.mjs https://localhost:8450 firefox
+        env:
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      - name: Video (Firefox)
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: node tests/video.mjs https://localhost:8450 firefox
+        env:
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      - name: The camera table (Firefox)
+        if: ${{ !cancelled() && steps.media-browsers.outcome == 'success' }}
+        run: node tests/cameratable.mjs https://localhost:8450 firefox
         env:
           NODE_TLS_REJECT_UNAUTHORIZED: '0'
       - name: The certificate survives recreating the container

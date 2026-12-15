@@ -31,8 +31,29 @@ export const canPickSpeaker = () => typeof HTMLMediaElement !== 'undefined' && '
 /** Voice and video need a secure page and a browser that can do them. */
 export const mediaAvailable = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
 
-export async function listDevices(): Promise<Record<DeviceKind, MediaDeviceInfo[]>> {
-  const all = await navigator.mediaDevices.enumerateDevices();
+/**
+ * Settles with `p`, or rejects with `message` after `ms`. For browser calls
+ * that can wait indefinitely (#158), so a step can't leave voice on
+ * "Joining…" for ever.
+ */
+export function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
+
+/** How long joining voice waits for the device list before going on without it. */
+export const DEVICE_LIST_WAIT_MS = 2000;
+
+/**
+ * The microphones, speakers and cameras. `waitMs`: give up after that long.
+ * Firefox only answers once the page has focus (as the spec says), so a
+ * person who switched tabs while joining would otherwise wait until they
+ * came back; voice uses the system default devices instead (#158).
+ */
+export async function listDevices(waitMs?: number): Promise<Record<DeviceKind, MediaDeviceInfo[]>> {
+  const pending = navigator.mediaDevices.enumerateDevices();
+  const all = await (waitMs === undefined ? pending : withTimeout(pending, waitMs, 'The device list took too long'));
   const of = (k: DeviceKind) => all.filter((d) => d.kind === k && d.deviceId);
   return { audioinput: of('audioinput'), audiooutput: of('audiooutput'), videoinput: of('videoinput') };
 }
