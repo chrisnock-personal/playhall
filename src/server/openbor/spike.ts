@@ -4,7 +4,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import { appNameFor } from './audio';
+import { appNameFor, pulseServerAddress } from './audio';
 
 export const SPIKE_FLAG = 'PLAYHALL_OPENBOR_SPIKE';
 
@@ -80,22 +80,25 @@ export function xvfbCommand(config: Pick<SpikeConfig, 'display' | 'width' | 'hei
 // stream went to by app name, so a shared name would send the next engine onto
 // another runner's sink. SDL takes the name from SDL_AUDIO_DEVICE_APP_NAME; the
 // PulseAudio client library reads PULSE_PROP as a fallback.
-export function engineAudioEnv(sink?: string): Record<string, string> {
+// With a server (the runner's own, audio-server.ts) the engine connects to that
+// sound server only, so its first stream starts on the runner's sink.
+export function engineAudioEnv(sink?: string, server?: string): Record<string, string> {
   if (!sink) return { SDL_AUDIODRIVER: 'dummy' };
   const appName = appNameFor(sink);
   return {
     SDL_AUDIODRIVER: 'pulseaudio',
+    ...(server ? { PULSE_SERVER: pulseServerAddress(server) } : {}),
     PULSE_SINK: sink,
     SDL_AUDIO_DEVICE_APP_NAME: appName,
     PULSE_PROP: `application.name=${appName}`,
   };
 }
 
-export function engineCommand(config: SpikeConfig, sink?: string): Command {
+export function engineCommand(config: SpikeConfig, sink?: string, server?: string): Command {
   return {
     file: config.engineBin,
     args: config.engineArgs,
-    env: { DISPLAY: config.display, SDL_VIDEODRIVER: 'x11', ...engineAudioEnv(sink) },
+    env: { DISPLAY: config.display, SDL_VIDEODRIVER: 'x11', ...engineAudioEnv(sink, server) },
     unsetEnv: WAYLAND_VARS,
     cwd: config.gameDir,
   };

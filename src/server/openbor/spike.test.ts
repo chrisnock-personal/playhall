@@ -101,3 +101,17 @@ test('childEnv leaves the parent environment alone and lets env win', () => {
   assert.deepEqual(out, { B: '3' });
   assert.deepEqual(base, { A: '1', B: '2' });
 });
+
+test('with the runner\'s own sound server the engine connects to it, so its first stream starts on the runner\'s sink', () => {
+  const config = { display: ':99', width: 640, height: 480, engineBin: '/opt/openbor', engineArgs: [], gameDir: '/tmp/game' };
+  const server = 'unix:/tmp/phaud-abc/run/pulse/native';
+  const command = engineCommand(config, 'playhall_openbor_99', server);
+  assert.equal(command.env?.PULSE_SERVER, server);
+  assert.equal(command.env?.SDL_AUDIODRIVER, 'pulseaudio');
+  assert.equal(engineCommand(config, 'playhall_openbor_99').env?.PULSE_SERVER, undefined, 'the host\'s server is the default');
+  assert.equal(engineCommand(config, undefined, server).env?.PULSE_SERVER, undefined, 'no sink, no sound: silent driver, nothing to connect');
+  assert.throws(() => engineCommand(config, 'playhall_openbor_99', 'tcp:somewhere'), /unix:\/path/);
+  // The child's environment: the user's own PULSE_SERVER is replaced, not kept.
+  const env = childEnv(command, { PULSE_SERVER: 'unix:/run/user/1000/pulse/native', PATH: '/usr/bin' });
+  assert.equal(env.PULSE_SERVER, server);
+});
