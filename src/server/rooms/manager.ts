@@ -264,7 +264,7 @@ export class RoomManager {
     const { rows } = await this.db.query<RoomRow>(
       `SELECT r.id, r.code, r.name, r.game_id, r.host_id, u.display_name AS host_name, r.settings, r.seats, r.game, r.password_hash
          FROM rooms r JOIN users u ON u.id = r.host_id
-        WHERE r.closed_at IS NULL AND ((r.settings->>'listed')::boolean OR r.host_id = $1)
+        WHERE r.closed_at IS NULL AND (COALESCE((r.settings->>'listed')::boolean, true) OR r.host_id = $1)
         ORDER BY r.updated_at DESC LIMIT 100`, [userId]);
     return rows.filter((r) => GAMES[r.game_id]).map((r) => {
       const live = this.rooms.get(r.code);
@@ -275,7 +275,7 @@ export class RoomManager {
         configLabel: game.describeConfig(game.parseConfig(r.settings.gameConfig)),
         hostName: r.host_name, status: r.game.status,
         seats: seatsIn(game, r.settings.gameConfig).map((s) => ({ id: s.id, label: s.label, userId: r.seats[s.id]?.userId ?? null, name: r.seats[s.id]?.name ?? null })),
-        watching: 0, listed: !!r.settings.listed, ranked: r.settings.ranked !== false, locked: !!r.password_hash,
+        watching: 0, listed: r.settings.listed !== false, ranked: r.settings.ranked !== false, locked: !!r.password_hash,
       };
     });
   }
@@ -320,7 +320,7 @@ export class RoomManager {
         status: live?.rec.game.status ?? r.game.status,
         present: live?.presentCount ?? 0,
         seated: game.seats.filter((s) => seats[s.id]).length, seats: seatsIn(game, (live?.rec.settings ?? r.settings).gameConfig).length,
-        listed: !!(live?.rec.settings ?? r.settings).listed, locked: !!(live ? live.rec.passwordHash : r.password_hash),
+        listed: (live?.rec.settings ?? r.settings).listed !== false, locked: !!(live ? live.rec.passwordHash : r.password_hash),
         updatedAt: new Date(r.updated_at).toISOString(),
       };
     });

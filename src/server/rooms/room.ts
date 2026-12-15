@@ -1307,7 +1307,7 @@ export class Room {
         ...(this.rec.seats[s.id]?.ai ? { ai: true } : {}),
       })),
       watching: [...this.present.keys()].filter((id) => !seated.has(id)).length,
-      listed: this.rec.settings.listed,
+      listed: this.rec.settings.listed !== false,
       ranked: this.rec.settings.ranked,
       locked: !!this.rec.passwordHash,
     };

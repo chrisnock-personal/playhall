@@ -41,9 +41,11 @@ export function nameFilter(raw: unknown): string | null | undefined {
 }
 
 /** A room whose games are private (#145): it has a password, isn't listed
- *  in the lobby, or is a practice room. */
+ *  in the lobby, or is a practice room. A room with no `listed` key (from
+ *  before the key was stored) counts as listed, the same reading as
+ *  migration 015 (#149). */
 export function isPrivateRoom(rec: Pick<FinishedGame['rec'], 'passwordHash' | 'settings'>): boolean {
-  return !!rec.passwordHash || !rec.settings.listed || !!rec.settings.practice;
+  return !!rec.passwordHash || rec.settings.listed === false || !!rec.settings.practice;
 }
 
 /** Store a finished game and its results; returns the standings to show in
@@ -57,10 +59,10 @@ export async function recordGame(db: Db, g: FinishedGame, endedAt = new Date()):
   try {
     await client.query('BEGIN');
     const { rows } = await client.query<{ id: string }>(
-      `INSERT INTO games (room_id, game_id, players, result, state, started_at, aborted, ended_at, private)
-       VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), $7, $8, $9) RETURNING id`,
+      `INSERT INTO games (room_id, game_id, players, result, state, started_at, aborted, ended_at, private, host_id)
+       VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), $7, $8, $9, $10) RETURNING id`,
       [g.rec.id, g.rec.gameId, JSON.stringify(g.players), JSON.stringify(g.result), JSON.stringify(g.state),
-        g.rec.game.startedAt, !!g.result.aborted, endedAt, isPrivateRoom(g.rec)]);
+        g.rec.game.startedAt, !!g.result.aborted, endedAt, isPrivateRoom(g.rec), g.rec.hostId]);
     gameRowId = rows[0].id;
     if (!g.result.aborted) {
       for (const [seat, holder] of seats) {
@@ -84,8 +86,9 @@ export async function recordGame(db: Db, g: FinishedGame, endedAt = new Date()):
   }
   if (g.result.aborted) return null;
 
-  // A camera table game's standings are among games of the same name.
-  const standings = g.counted ? await leaderboard(db, g.rec.gameId, 'all', board.key) : null;
+  // A camera table game's standings are among games of the same name. The
+  // room's own players see them, so they include private games (GH #151).
+  const standings = g.counted ? await leaderboard(db, g.rec.gameId, 'all', board.key, true) : null;
   const all = standings ? [...standings.ranked, ...standings.unranked] : [];
   let headToHead: LastResult['headToHead'] = null;
   if (g.counted && seats.length === 2) {
@@ -111,20 +114,25 @@ export async function recordGame(db: Db, g: FinishedGame, endedAt = new Date()):
 }
 
 /** Leaderboards: one game (or 'all'), and for games played under typed
- *  names, optionally one name (its key from nameKey()). */
-export async function leaderboard(db: Db, game: string, period: Period, name: string | null = null): Promise<LeaderboardResponse> {
+ *  names, optionally one name (its key from nameKey()). A name board leaves
+ *  out games from private rooms, the same rule as boardNames (GH #151), so a
+ *  guessed name can't reach them. includePrivate is for a room's own standings
+ *  after its game, shown to the people in it. */
+export async function leaderboard(db: Db, game: string, period: Period, name: string | null = null, includePrivate = false): Promise<LeaderboardResponse> {
   const { rows } = await db.query<Omit<LeaderboardRow, 'rank'>>(
     `SELECT r.user_id AS "userId", u.display_name AS name, count(*)::int AS played,
             count(*) FILTER (WHERE outcome = 'win')::int AS w,
             count(*) FILTER (WHERE outcome = 'draw')::int AS d,
             count(*) FILTER (WHERE outcome = 'loss')::int AS l,
             sum(points)::int AS points,
-            (array_agg(outcome ORDER BY ended_at DESC))[1:5] AS form
+            (array_agg(r.outcome ORDER BY r.ended_at DESC))[1:5] AS form
        FROM game_results r JOIN users u ON u.id = r.user_id
-      WHERE r.counted AND ($1 = 'all' OR r.game_id = $1) AND ($2::text IS NULL OR r.game_key = $2) AND r.ended_at >= ${SINCE[period]}
+       LEFT JOIN games g ON g.id = r.game_row_id
+      WHERE r.counted AND ($1 = 'all' OR r.game_id = $1) AND r.ended_at >= ${SINCE[period]}
+        AND ($2::text IS NULL OR (r.game_key = $2 AND ($3::boolean OR g.private IS FALSE)))
       GROUP BY r.user_id, u.display_name
       ORDER BY points DESC, sum(points)::float / count(*) DESC, w DESC, name`,
-    [game, name]);
+    [game, name, includePrivate]);
   const ranked: LeaderboardRow[] = [];
   const unranked: LeaderboardRow[] = [];
   for (const r of rows) {
@@ -135,13 +143,15 @@ export async function leaderboard(db: Db, game: string, period: Period, name: st
 }
 
 /** The names a game has been played under (the camera table), most played
- *  first: one leaderboard tab each. The label is the latest spelling. */
+ *  first: one leaderboard tab each. The label is the latest spelling.
+ *  Names typed in private rooms (#149) are left out: the name is the room's
+ *  own choice of words, so it doesn't belong on a public page. */
 export async function boardNames(db: Db, game: string): Promise<BoardNamesResponse> {
   const { rows } = await db.query<{ key: string; name: string; games: number }>(
-    `SELECT game_key AS key, (array_agg(game_name ORDER BY ended_at DESC))[1] AS name, count(DISTINCT game_row_id)::int AS games
-       FROM game_results
-      WHERE counted AND game_id = $1 AND game_key IS NOT NULL
-      GROUP BY game_key
+    `SELECT r.game_key AS key, (array_agg(r.game_name ORDER BY r.ended_at DESC))[1] AS name, count(DISTINCT r.game_row_id)::int AS games
+       FROM game_results r JOIN games g ON g.id = r.game_row_id
+      WHERE r.counted AND r.game_id = $1 AND r.game_key IS NOT NULL AND NOT COALESCE(g.private, false)
+      GROUP BY r.game_key
       ORDER BY games DESC, key
       LIMIT 100`, [game]);
   return { game, names: rows };
@@ -248,11 +258,13 @@ function canReplay(gameId: string, state: unknown): boolean {
 }
 
 /** A finished game, move by move, for its replay (games that keep their moves).
- *  A game from a private room (#145) is only for the people who were in it
- *  (its players and the host) and admins: 'private' for anyone else. */
+ *  A game from a private room (#145) is only for the people in it and admins:
+ *  'private' for anyone else. Access follows the game's own players and the
+ *  host recorded with it (who hosted the room when it was stored, #149), not
+ *  the room's current host: a later host never saw the game. */
 export async function replay(db: Db, id: string, viewer: { id: string; admin?: boolean }): Promise<import('../shared/protocol').ReplayResponse | 'private' | null> {
-  const { rows } = await db.query<{ id: string; game_id: string; players: Record<string, { userId: string; name: string }>; result: { winner: string | null; reason: string }; state: unknown; ended_at: Date; room: string; private: boolean; host_id: string }>(
-    `SELECT g.id, g.game_id, g.players, g.result, g.state, g.ended_at, r.name AS room, g.private, r.host_id
+  const { rows } = await db.query<{ id: string; game_id: string; players: Record<string, { userId: string; name: string }>; result: { winner: string | null; reason: string }; state: unknown; ended_at: Date; room: string; private: boolean; host_id: string | null }>(
+    `SELECT g.id, g.game_id, g.players, g.result, g.state, g.ended_at, r.name AS room, g.private, g.host_id
        FROM games g JOIN rooms r ON r.id = g.room_id WHERE g.id = $1`, [id]);
   const row = rows[0];
   if (row?.private && !viewer.admin && row.host_id !== viewer.id
