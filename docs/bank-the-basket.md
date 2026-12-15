@@ -41,9 +41,9 @@ Turns pass clockwise.
 
 ## How it ends
 
-- The picnic ends when **every food card has been drawn** (banked or lost),
-  or when only pests are left in the basket. Any player mid-turn then banks
-  their plate.
+- The picnic ends when **the basket holds no food**. Food never goes back in,
+  so the rest of the basket is pests. The player mid-turn then banks their
+  plate.
 - **Winner:** most points in the hamper. A tie shares first place.
 - Length check: 30 food cards at about two or three per turn gives about 10-12
   turns, a little under 10 minutes with four to six players.

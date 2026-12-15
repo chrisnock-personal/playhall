@@ -25,8 +25,9 @@ and the storm keeps putting the lights out.
 - **Oil tank**: 12 drops, shared.
 - **Wreck marks**: 4 at the start. A wreck takes one away.
 - **Storm deck** (12 cards): *Gust* (a random beacon loses a level), *Mist*
-  (the next ship needs one more level), *Calm* (+2 oil), *Cracked lens* (one
-  beacon can't be trimmed this hour).
+  (the next ship needs one more level, up to 3; a ship already needing 3 is
+  unchanged), *Calm* (+2 oil), *Cracked lens* (one beacon can't be trimmed
+  this hour).
 - **Ship deck** (12 ships, two per hour): each needs one beacon at a set level.
 
 ## Who keeps which beacon
@@ -42,8 +43,13 @@ beacon next to one of theirs.
 | 5 | One each: A, B, C, D, E | none |
 
 **An unkept beacon** (only with 4 keepers, beacon E): nobody Trims it. It
-drops one level in each storm step, unless a Carry from D lands on it that
-hour. The four-keeper table then chooses whether to spend a Carry on it.
+drops one level in step 4 of each hour, unless a Carry from D landed on it in
+step 3 of that hour. The four-keeper table then chooses whether to spend a
+Carry on it.
+
+Every keeper takes one action an hour, whatever the table size. With 2 keepers
+that is still one action each, so the two-keeper game has two actions an hour
+in total.
 
 The **Watch** starts with the youngest keeper and passes clockwise each hour.
 
@@ -51,8 +57,7 @@ The **Watch** starts with the youngest keeper and passes clockwise each hour.
 
 Each hour, in this order:
 
-1. **Storm.** Flip one storm card and apply it. Then each unkept beacon drops
-   one level, unless it was carried to that hour.
+1. **Storm.** Flip one storm card and apply it.
 2. **Watch.** The Watch keeper sees the hour's two ships in private: which
    beacon each needs, and at what level. They may share it with the others,
    by voice, by table chat, or not at all.
@@ -60,7 +65,9 @@ Each hour, in this order:
    - **Trim** (1 oil): +1 level on one of your own beacons (max 3).
    - **Carry** (1 oil): +1 level on a beacon next to one of yours (max 3).
    - **Rest** (free): nothing.
-4. **Ships come in.** Each ship sails in on its beacon. At or above its level,
+4. **Unkept beacons.** Each unkept beacon drops one level, unless a Carry
+   landed on it in step 3 of this hour.
+5. **Ships come in.** Each ship sails in on its beacon. At or above its level,
    it is safe. Below it, it is a wreck: take away one wreck mark.
 
 ## How it ends
@@ -115,8 +122,9 @@ chat would let them coach the table.
 
 ## Open questions
 
-- **Two players.** Each keeps three or two beacons and takes two actions an
-  hour. Should the game be shorter (four hours) to stay at about 15 minutes?
+- **Two players.** Each keeps three beacons (A, C, E and B, D) and takes one
+  action an hour. Should the game be shorter (four hours) to stay at about
+  15 minutes?
 - **Watchers and the Watch panel.** Show it live, or only when the ships come
   in? Recommended: after the ships come in, so watchers can't coach.
 - **Difficulty.** Six hours, twelve ships, 12 oil and four marks are starting
