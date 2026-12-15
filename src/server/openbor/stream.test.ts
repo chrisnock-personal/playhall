@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_STREAM, captureCommand, captureForSpike } from './stream';
+import { DEFAULT_STREAM, FrameCutter, RAW_AUDIO_FD, RAW_VIDEO_FD, captureCommand, captureForSpike, i420Size, rawCaptureCommand } from './stream';
 
 const MONITOR = 'playhall_openbor_99.monitor';
 const base = { ...DEFAULT_STREAM, display: ':99', audioDevice: MONITOR };
@@ -59,4 +59,51 @@ test('the spike screen is captured at its own size, with its sink monitor', () =
   assert.ok(command.args.includes('device=playhall_openbor_98.monitor'));
   assert.ok(command.args.some((arg) => arg.startsWith('video/x-raw,width=960,height=540')));
   assert.throws(() => captureForSpike({ display: ':98', width: 960, height: 540 }, ''), /sink monitor/);
+});
+
+const raw = { display: ':99', fps: 60, audioDevice: MONITOR };
+
+test('the raw capture writes I420 pictures and 48 kHz stereo sound to two pipes, nothing to the network', () => {
+  const command = rawCaptureCommand(raw, 640, 480);
+  assert.equal(command.file, 'gst-launch-1.0');
+  const args = command.args.join(' ');
+  assert.match(args, /ximagesrc display-name=:99 use-damage=false ! video\/x-raw,width=640,height=480,framerate=60\/1 ! videoconvert/);
+  assert.match(args, new RegExp(`video/x-raw,format=I420,width=640,height=480 ! queue max-size-buffers=2 leaky=downstream ! fdsink fd=${RAW_VIDEO_FD} sync=false`));
+  assert.match(args, /pulsesrc device=playhall_openbor_99\.monitor buffer-time=40000 latency-time=10000/);
+  assert.match(args, new RegExp(`audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=2 ! queue ! fdsink fd=${RAW_AUDIO_FD} sync=false`));
+  assert.doesNotMatch(args, /udpsink|tcp|rtp/);
+  assert.notEqual(RAW_VIDEO_FD, RAW_AUDIO_FD);
+  assert.ok(RAW_VIDEO_FD > 2 && RAW_AUDIO_FD > 2, 'not stdin, stdout or stderr');
+});
+
+test('the raw capture refuses bad sizes, frame rates and audio devices', () => {
+  assert.throws(() => rawCaptureCommand({ ...raw, fps: 0 }, 640, 480), /fps/);
+  assert.throws(() => rawCaptureCommand({ ...raw, fps: 61 }, 640, 480), /fps/);
+  assert.throws(() => rawCaptureCommand(raw, 8, 480), /16x16/);
+  assert.throws(() => rawCaptureCommand(raw, 3840, 2160), /1920x1080/);
+  assert.throws(() => rawCaptureCommand(raw, 640.5, 480), /16x16/);
+  assert.throws(() => rawCaptureCommand({ ...raw, audioDevice: '' }, 640, 480), /Refusing to capture the default input/);
+  assert.throws(() => rawCaptureCommand({ ...raw, audioDevice: 'alsa_input.mic' }, 640, 480), /sink monitor/);
+  assert.throws(() => rawCaptureCommand({ ...raw, audioDevice: 'x.monitor ! filesink location=/tmp/x' }, 640, 480), /sink monitor/);
+});
+
+test('an I420 frame is a full luma plane and two quarter chroma planes, rounded up', () => {
+  assert.equal(i420Size(640, 480), 640 * 480 * 1.5);
+  assert.equal(i420Size(17, 17), 17 * 17 + 2 * 9 * 9);
+});
+
+test('the frame cutter returns whole frames however the pipe splits the bytes', () => {
+  const cutter = new FrameCutter(4);
+  assert.deepEqual(cutter.push(Buffer.from([1, 2, 3])), []);
+  const out = cutter.push(Buffer.from([4, 5, 6, 7, 8, 9, 10]));
+  assert.deepEqual(out.map((f) => [...f]), [[1, 2, 3, 4], [5, 6, 7, 8]]);
+  assert.deepEqual(cutter.push(Buffer.from([11, 12])).map((f) => [...f]), [[9, 10, 11, 12]]);
+  assert.deepEqual(cutter.push(Buffer.alloc(0)), []);
+  const later = cutter.push(Buffer.from([13, 14, 15, 16]));
+  assert.deepEqual(later.map((f) => [...f]), [[13, 14, 15, 16]], 'nothing left over from before');
+});
+
+test('the frame cutter refuses a size that is not a positive whole number', () => {
+  assert.throws(() => new FrameCutter(0), /positive whole number/);
+  assert.throws(() => new FrameCutter(1.5), /positive whole number/);
 });

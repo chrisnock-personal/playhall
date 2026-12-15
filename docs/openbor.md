@@ -132,11 +132,18 @@ Code for the spike, behind `PLAYHALL_OPENBOR_SPIKE=1`, not wired into the server
   with an SDL scancode), input validation, key changes only (held keys aren't
   re-sent).
 - `src/server/openbor/config.ts`: writes the four players' keys into the
-  engine's saved settings (`Saves/bor.cfg`), touching only the key slots.
+  engine's saved settings (`Saves/bor.cfg`), touching only the key slots. An
+  engine button we don't use that holds one of our keys is cleared (see
+  "Menu keys" below).
 - `src/server/openbor/spike.ts`: the Xvfb, engine and xdotool commands, as
   argument lists (no shell), run from the engine's game folder.
 - `src/server/openbor/stream.ts`: the GStreamer capture and encode command
-  (H.264 and Opus over RTP on localhost). Not published yet.
+  (H.264 and Opus over RTP on localhost), and the raw capture the LiveKit
+  publisher reads (pictures and sound on two pipes).
+- `src/server/openbor/publish.ts` and `publisher.ts`: with `OPENBOR_LIVEKIT=1`,
+  the runner joins the room's table channel and sends the game's picture and
+  sound there; seated players' buttons come back as LiveKit data. See
+  "Publishing into a room".
 - `npm run openbor:spike`: writes the bindings, starts Xvfb and `OPENBOR_BIN`
   (a local build, not in the repo), then reads `{"slot":1,"buttons":["attack"]}`
   lines on stdin and presses the keys on the virtual display.
@@ -159,13 +166,22 @@ the engine or a game is committed.
 - **Bindings written by the spike:** after a run the file held the scancodes the
   spike wrote (the runner stops the engine with a signal, not a menu quit, so
   this is what it looked like after an unclean stop).
-- **Key injection:** xdotool keys reach the engine (`d` opened its log viewer).
+- **Key injection:** xdotool keys reach the engine. With the spike's bindings
+  written, each player's jump key opens the engine's log viewer (checked for
+  all four players, by xdotool and through the room).
+- **Menu keys:** the engine's start menu uses the players' bound keys, not
+  fixed ones (attack starts, jump opens the logs, special or Escape quits).
+  It only acts on one button at a time. The engine's own P1 defaults left
+  attack3 on Z and attack4 on X, so P1's attack and jump each pressed two
+  buttons and P1 couldn't use the menu (and in a game, jump would also have
+  pressed attack4). `withBindings` now clears any engine button left on one of
+  our keys.
 
 ### Still open
 
-- **In-game bindings:** the engine's menus use fixed keys, so the bindings only
-  show up inside a running game. That needs a mod we have the right to use; we
-  don't have one yet.
+- **In-game bindings:** the menu follows the bindings (above); inside a game
+  they still need checking, with a mod we have the right to use. We don't have
+  one yet.
 - **Keypad keys (P3):** scancodes are from SDL's table; not yet tested in a game.
 - **Engine saves for a mod:** we use `bor.cfg`, the name with no mod loaded. A
   mod may use its own save name.
@@ -187,13 +203,15 @@ Needs `Xvfb`, `xdotool` and `pactl` (PulseAudio or PipeWire) installed.
 The engine is always started on X11 on the runner's own display: the runner sets
 `SDL_VIDEODRIVER=x11` and `DISPLAY=<OPENBOR_DISPLAY>`, and removes `WAYLAND_DISPLAY`
 and `WAYLAND_SOCKET` from the engine's environment. Without that, SDL on a
-Wayland desktop opens the game window (and plays its sound) on the real desktop
-instead of drawing into Xvfb.
+Wayland desktop picks Wayland even with `WAYLAND_DISPLAY` unset, opens the game
+window (and plays its sound) on the real desktop instead of drawing into Xvfb,
+and the virtual screen stays black (the log shows the desktop's size, e.g.
+3840x2160, instead of 640x480). A server with no desktop is not affected.
 Optional: `OPENBOR_DISPLAY`, `OPENBOR_WIDTH`/`OPENBOR_HEIGHT`, `OPENBOR_ARGS`,
 and `OPENBOR_STREAM=1`. `OPENBOR_STREAM=1` also needs `gst-launch-1.0` with the
 GStreamer plugins listed below.
 
-### Streaming (not published yet)
+### Streaming
 
 - **Sound:** each runner loads its own null sink, `playhall_openbor_<N>` (N is
   the X display number, e.g. 99 for `:99`), and the engine plays into it (SDL's
@@ -260,11 +278,45 @@ GStreamer plugins listed below.
   monitor carries the sound. The video bitrate was not measured here.
 - This GStreamer build has no `x264enc`, `avenc_h264` or `whipclientsink`, so
   H.264 comes from openh264.
-- **Not done: LiveKit publishing.** Options: (a) LiveKit ingress over WHIP (needs
-  the ingress service in compose; the ffmpeg WHIP path is unverified); (b) a Node
-  publisher with `@livekit/rtc-node` reading the RTP ports; (c) `webrtcbin` with
-  a LiveKit signalling client (most work). **Next step:** pick (a) or (b) and get
-  one frame into a LiveKit room.
+- LiveKit publishing: see the next section. It took option (b), a Node
+  publisher with `@livekit/rtc-node`, but reads raw frames instead of the RTP
+  ports, so nothing is encoded twice.
+
+### Publishing into a room (off by default)
+
+With `OPENBOR_STREAM=1` and `OPENBOR_LIVEKIT=1`, the runner sends the game into
+a Playhall room's table channel instead of the RTP ports:
+
+- **Who it is:** a LiveKit participant `openbor:<N>` (N is the display number)
+  named "The game", in `<ROOM>:table`. Its token lets it send only a screen
+  share and screen-share sound; it can't listen, watch, or send data or a
+  camera. The server's room sync keeps it at the table and removes it from any
+  other channel. Like the table camera, it isn't in the people list.
+- **Picture:** GStreamer reads the virtual screen as raw I420 frames on a pipe;
+  the publisher sends them as a VP8 screen share, 640x480, up to 60 fps,
+  2.5 Mbps at most. A slow moment drops old frames instead of adding delay.
+- **Sound:** the runner's sink monitor, 48 kHz stereo on a second pipe, sent as
+  Opus (screen-share sound). Players hear it with the table's voice.
+- **Buttons:** a seated player sends `{"buttons":["left","jump"]}` as LiveKit
+  data on the topic `openbor-input`. The slot comes from who sent it
+  (`OPENBOR_SEATS`), never from the message; anyone else, other topics,
+  messages over 256 bytes and unknown buttons are ignored. A player leaving
+  the room lets go of their keys. Playhall's own tokens still can't send
+  data, so for now only a test page can press buttons; the in-room controls
+  are a later step.
+- **In the room:** while the game's picture is there, it covers the stage for
+  people in the table's voice, whole frame and sharp pixels.
+
+| Setting | Meaning |
+|---|---|
+| `OPENBOR_LIVEKIT` | `1` sends into a room (needs `OPENBOR_STREAM=1` too) |
+| `OPENBOR_ROOM` | The Playhall room code |
+| `OPENBOR_SEATS` | Who plays which slot: `1=<user id>,2=<user id>` (up to 4) |
+| `OPENBOR_FPS` | Frames per second, 1-60 (default 60) |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as the Playhall server's |
+
+`@livekit/rtc-node` is a development dependency for now: the runner is not
+part of the server or its image yet.
 
 ### Laptop measurements
 
@@ -283,8 +335,49 @@ Fedora laptop, not a server. "One core" = 100% CPU.
   cap needs a frame limit to be useful. In-game load is not measured.
 - The xdotool cost matters at 60 updates a second for four players: a
   persistent XTest injector would avoid a process start per key change.
-- Not measured: in-game load, four players at once, LiveKit, browser and network
-  latency.
+- Not measured: in-game load.
 
-Not in this PR: LiveKit publishing, the podman runner, the admin OpenBOR page,
-mod import, and the in-game binding check.
+#### Through a LiveKit room, four players
+
+Same laptop: LiveKit 1.13 in a local container, the runner publishing, and
+four Chromium pages each joined as one seated player (each on its own slot).
+Each page sends its buttons as data 60 times a second (as a gamepad would),
+presses jump, and times until the engine's log viewer is on its screen
+(`requestVideoFrameCallback`: the time the browser expects to show that
+frame). Escape closes the viewer between tries. 20 tries per player, taken in
+turn; all 80 worked, none timed out.
+
+| Button to picture on screen | median | p95 | min | max |
+|---|---|---|---|---|
+| P1 | 104 ms | 129 ms | 73 ms | 155 ms |
+| P2 | 136 ms | 153 ms | 108 ms | 161 ms |
+| P3 | 107 ms | 133 ms | 92 ms | 151 ms |
+| P4 | 123 ms | 140 ms | 109 ms | 158 ms |
+| All 80 | 118 ms | 153 ms | 73 ms | 161 ms |
+
+The frame reached the browser (its receive time, before decoding and showing)
+about 20 ms earlier: median 96 ms, p95 126 ms over all 80.
+
+What the time includes: the data message to LiveKit and on to the runner,
+one xdotool process per key change (~16 ms, above), the engine's next frame,
+capture at 60 fps, VP8 encoding, LiveKit to the browser, its jitter buffer
+and decoding. Everything ran on one laptop, so there is no network in it; on
+a LAN add a few ms each way. The spread between players is not explained (each
+slot's keys are the same kind of work); P2 and P4 were both slower than P1
+and P3 in 13 of the 20 rounds. That is within the 60-120 ms guess for the median, above it at p95.
+
+CPU while the four pages watched (100 = one core): engine 188%, Xvfb 10%,
+raw capture 15%, runner (Node, VP8 and Opus encoding, data) 90%, LiveKit 40%,
+the four Chromium pages together 209%. The runner's 90% replaces the RTP
+capture's encoding (~21%), so a runner is now about three cores, most of it
+the unthrottled engine.
+
+Sound: a test tone played into the runner's sink reached a player in the
+room (level 0.35 against 0.00 before it).
+
+Still to do: a persistent key injector (instead of one xdotool per change) to
+take the ~16 ms out, and a frame cap for the engine.
+
+Not done yet: the podman runner, starting a runner from the server, in-room
+controls (and the data permission they need), the admin OpenBOR page, mod
+import, and the in-game binding check.

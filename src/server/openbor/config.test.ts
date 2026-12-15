@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SAVE_SIZE, SAVE_VERSION, keyOffset, withBindings } from './config';
+import { SAVE_SIZE, SAVE_VERSION, UNBOUND, keyOffset, withBindings } from './config';
 import { DEFAULT_KEYMAP } from './keymap';
 
 // A stand-in for an engine-written file: the right size and version, and
@@ -41,6 +41,23 @@ test('only the mapped entries change, and the engine settings are kept', () => {
   }
   assert.notDeepEqual(out, before);
   assert.deepEqual(withBindings(out), out, 'writing the same bindings twice gives the same file');
+});
+
+test('an engine button left on one of our keys is cleared, others are kept', () => {
+  // The engine's own P1 defaults: attack2 S, attack3 Z, attack4 X, screenshot F12.
+  const before = template();
+  before.writeInt32LE(22, keyOffset(1, 5));
+  before.writeInt32LE(29, keyOffset(1, 6));
+  before.writeInt32LE(27, keyOffset(1, 7));
+  before.writeInt32LE(69, keyOffset(1, 11));
+  before.writeInt32LE(11, keyOffset(3, 7)); // H, P2's jump, on another player's spare button
+  const out = withBindings(before);
+  assert.equal(out.readInt32LE(keyOffset(1, 6)), UNBOUND, 'attack3 no longer on Z (P1 attack)');
+  assert.equal(out.readInt32LE(keyOffset(1, 7)), UNBOUND, 'attack4 no longer on X (P1 jump)');
+  assert.equal(out.readInt32LE(keyOffset(3, 7)), UNBOUND, 'P3 attack4 no longer on H (P2 jump)');
+  assert.equal(out.readInt32LE(keyOffset(1, 5)), UNBOUND, 'attack2 no longer on S (P2 down)');
+  assert.equal(out.readInt32LE(keyOffset(1, 11)), 69, 'screenshot on F12 stays');
+  assert.equal(out.readInt32LE(keyOffset(1, 8)), 27, 'P1 jump is still X');
 });
 
 test('the input buffer is not modified', () => {

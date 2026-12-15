@@ -21,6 +21,11 @@ carriage is refilled in the next (the passengers' belongings are on the
 train, not in a single trunk). So each compartment can be robbed once per
 carriage, and the robberies carry the story from night to night.
 
+A player put off at a station leaves the train, but their compartment stays
+on it. It keeps its jewel and can still be robbed in later carriages, and its
+owner is still named in the notice. The strip keeps that seat's tile, greyed
+out, so the number of compartments never changes.
+
 ## Roles (dealt in secret)
 
 | Players | Inspector | Thief | Accomplices | Passengers |
@@ -37,6 +42,10 @@ carriage, and the robberies carry the story from night to night.
   for that night (the check returns nothing).
 - Thieves know each other; the Inspector and passengers know only their own
   role.
+- **If the Thief is put off:** the lowest-seated Accomplice still aboard takes
+  over the robbing from the next night, and stops blocking. Any other
+  Accomplice keeps blocking. With no Accomplice left aboard, nobody robs, and
+  the passengers win (every thief is off the train).
 
 ## The night
 

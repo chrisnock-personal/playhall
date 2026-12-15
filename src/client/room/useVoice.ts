@@ -42,6 +42,9 @@ const CAMERA_SOURCE = 1;
 const JOIN_TIMEOUT_MS = 20_000;
 /** The camera table's board camera (see src/server/media.ts). */
 export const isTableCamera = (id: string) => id.startsWith('camera:');
+/** An OpenBOR game runner sending its picture and sound to the table (see
+ *  src/server/openbor/publisher.ts): a device too, its picture a screen share. */
+export const isGameStream = (id: string) => id.startsWith('openbor:');
 
 export interface Voice {
   state: 'off' | 'joining' | 'on' | 'error';
@@ -69,7 +72,7 @@ export interface Voice {
   camera: boolean;
   cameraBusy: boolean;
   toggleCamera(): Promise<void>;
-  /** Cameras that are on, in your channel and the one you're viewing. */
+  /** Cameras that are on (and a game's picture), in your channel and the one you're viewing. */
   feeds: VideoFeed[];
   /** Who's talking, per channel (for the ring on tiles). */
   speaking: Record<string, string[]>;
@@ -119,8 +122,9 @@ export function useVoice(code: string, sessionToken: string): Voice {
       if (!r || !ch) continue;
       for (const p of r.remoteParticipants.values()) {
         for (const pub of p.trackPublications.values() as IterableIterator<RemoteTrackPublication>) {
+          const video = pub.source === Track.Source.Camera || (pub.source === Track.Source.ScreenShare && isGameStream(p.identity));
           const want = pub.kind === Track.Kind.Audio ? main
-            : pub.source === Track.Source.Camera && (wanted.current.get(key(ch, p.identity)) ?? 0) > 0;
+            : video && (wanted.current.get(key(ch, p.identity)) ?? 0) > 0;
           if (pub.isDesired !== want) pub.setSubscribed(want);
         }
       }
@@ -132,8 +136,8 @@ export function useVoice(code: string, sessionToken: string): Voice {
     if (!lk || (!r && !viewRoom.current)) { setPeople([]); setFeeds([]); setSpeaking(emptySpeaking()); return; }
     const { Track } = lk;
     if (r) {
-      // The table camera is a device, not someone to talk to: not in the list.
-      const all = ([r.localParticipant, ...r.remoteParticipants.values()] as Participant[]).filter((p) => !isTableCamera(p.identity));
+      // The table camera and a game are devices, not someone to talk to: not in the list.
+      const all = ([r.localParticipant, ...r.remoteParticipants.values()] as Participant[]).filter((p) => !isTableCamera(p.identity) && !isGameStream(p.identity));
       setPeople(all.map((p) => ({
         id: p.identity, name: p.name || p.identity, speaking: p.isSpeaking, you: p === r.localParticipant,
         muted: !p.getTrackPublication(Track.Source.Microphone) || !!p.getTrackPublication(Track.Source.Microphone)?.isMuted,
@@ -156,7 +160,7 @@ export function useVoice(code: string, sessionToken: string): Voice {
         const you = p === conn.localParticipant;
         if (you && conn !== r) continue; // the view connection never sends
         if (p.isSpeaking) talk[ch].push(p.identity);
-        const cam = p.getTrackPublication(Track.Source.Camera);
+        const cam = p.getTrackPublication(isGameStream(p.identity) ? Track.Source.ScreenShare : Track.Source.Camera);
         if (cam && !cam.isMuted) out.push({ channel: ch, id: p.identity, you, track: cam.track });
       }
     }
