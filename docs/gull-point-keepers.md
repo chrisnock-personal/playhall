@@ -1,4 +1,7 @@
-# Lighthouse Keepers (design draft, 2026-12-15, #35)
+# Gull Point Keepers (design draft, 2026-12-15, #35)
+
+Formerly "Lighthouse Keepers" (renamed in #164, because that title is used by
+published games).
 
 A co-operative family game for 2-5 keepers of mixed ages, about 15 minutes.
 Everyone keeps the coast lit through one storm night. Everyone wins or loses
@@ -17,45 +20,67 @@ and the storm keeps putting the lights out.
 
 ## Pieces
 
-- **Five beacons**, A to E, each with a light level from 0 to 3 (shown as 0-3
-  lamp icons).
+- **Five beacons**, A to E, in a row. Each has a light level from 0 to 3
+  (shown as 0-3 lamp icons).
 - **Oil tank**: 12 drops, shared.
-- **Wreck marks**: 3 at the start. A wreck takes one away.
+- **Wreck marks**: 4 at the start. A wreck takes one away.
 - **Storm deck** (12 cards): *Gust* (a random beacon loses a level), *Mist*
   (the next ship needs one more level), *Calm* (+2 oil), *Cracked lens* (one
   beacon can't be trimmed this hour).
-- **Ship deck** (12 ships, two per hour): each needs one beacon at a set
-  level.
+- **Ship deck** (12 ships, two per hour): each needs one beacon at a set level.
 
-## Starting set-up
+## Who keeps which beacon
 
-- Each keeper has a **keeper card** for one beacon. With two keepers, each
-  takes two beacons. With five, one each.
-- The **Watch** starts with the youngest keeper and passes clockwise each hour.
+A keeper's **own beacons** are the ones they may Trim. Carry works on any
+beacon next to one of theirs.
+
+| Keepers | Beacons kept by each | Unkept |
+|---|---|---|
+| 2 | Keeper 1: A, C, E. Keeper 2: B, D | none |
+| 3 | Keeper 1: A, D. Keeper 2: B, E. Keeper 3: C | none |
+| 4 | Keeper 1: A. Keeper 2: B. Keeper 3: C. Keeper 4: D | E |
+| 5 | One each: A, B, C, D, E | none |
+
+**An unkept beacon** (only with 4 keepers, beacon E): nobody Trims it. It
+drops one level in each storm step, unless a Carry from D lands on it that
+hour. The four-keeper table then chooses whether to spend a Carry on it.
+
+The **Watch** starts with the youngest keeper and passes clockwise each hour.
 
 ## The night (six hours)
 
 Each hour, in this order:
 
-1. **Storm.** Flip one storm card and apply it.
+1. **Storm.** Flip one storm card and apply it. Then each unkept beacon drops
+   one level, unless it was carried to that hour.
 2. **Watch.** The Watch keeper sees the hour's two ships in private: which
    beacon each needs, and at what level. They may share it with the others,
    by voice, by table chat, or not at all.
 3. **Keep the light.** Each keeper takes one action in turn:
-   - **Trim** (1 oil): +1 level on your own beacon (max 3).
-   - **Carry** (1 oil): +1 level on a beacon next to yours.
+   - **Trim** (1 oil): +1 level on one of your own beacons (max 3).
+   - **Carry** (1 oil): +1 level on a beacon next to one of yours (max 3).
    - **Rest** (free): nothing.
 4. **Ships come in.** Each ship sails in on its beacon. At or above its level,
    it is safe. Below it, it is a wreck: take away one wreck mark.
 
 ## How it ends
 
-- **Win** after six hours with at least 9 of the 12 ships safe and at least
-  one wreck mark left.
-- **Lose** the moment the third wreck mark is taken.
-- **Stars** for family play: 1 star for a win, 2 for 11 safe ships, 3 for all
-  12 safe with at least two marks left. No individual scores: the stars are
-  the whole table's.
+- **Lose** the moment the fourth wreck mark is taken. The game stops.
+- **Win** after six hours with at least one wreck mark left. At most three
+  wrecks, so at least 9 of the 12 ships are safe.
+- **Stars** for family play, for a win:
+  - 1 star: 9-10 ships safe (two or three wrecks).
+  - 2 stars: 11 safe (one wreck).
+  - 3 stars: all 12 safe (no wrecks).
+
+  Each threshold is reachable: 3 stars needs a perfect six hours, 2 stars
+  allows one slip. Scores are shared; there are no individual scores.
+
+**Arithmetic check.** Four marks, a loss at the fourth wreck, so a finished
+game has 0-3 wrecks and 9-12 safe ships. The win and each star level match
+those counts. The oil budget is tight by design: refilling all five beacons
+from zero takes up to 15 drops (5 beacons × 3 levels), against 12 in the tank
+plus up to 2 per Calm card. Tune the numbers in playtest.
 
 ## What's hidden per seat
 
@@ -81,7 +106,7 @@ chat would let them coach the table.
 ## Phone layout notes
 
 - **Top:** the five beacons in a row, each with its lamp icons, and beside
-  them the oil gauge and three wreck marks.
+  them the oil gauge and four wreck marks.
 - **Middle:** the two ships of this hour (the Watch keeper's panel shows them
   in full, the others see only a silhouette), and the storm card.
 - **Bottom:** your keeper card, with three large buttons (Trim, Carry, Rest).
@@ -90,12 +115,12 @@ chat would let them coach the table.
 
 ## Open questions
 
-- **Two players.** Each keeps two beacons; should the game be shorter (four
-  hours) to stay at about 15 minutes?
+- **Two players.** Each keeps three or two beacons and takes two actions an
+  hour. Should the game be shorter (four hours) to stay at about 15 minutes?
 - **Watchers and the Watch panel.** Show it live, or only when the ships come
   in? Recommended: after the ships come in, so watchers can't coach.
-- **Difficulty.** Six hours, twelve ships and 12 oil are starting numbers to
-  tune by playtest, with bots as the first testers.
+- **Difficulty.** Six hours, twelve ships, 12 oil and four marks are starting
+  numbers to tune by playtest, with bots as the first testers.
 - **Versus other co-op games.** Co-op board games with a shared threat are a
   common shape; the test is whether the lamp-level puzzle and the Watch's
   private hint feel like our own.

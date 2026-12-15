@@ -11,9 +11,15 @@ game from scratch.
 
 ## The setting (ours)
 
-Six carriages, one per night. Each carriage has six compartments, one per
-passenger. A jewel is kept in the trunk of each compartment; the thieves
-want four of them before the train reaches the coast.
+The model (fixed in #164): the train has six carriages, one per night. Each
+carriage has **one compartment per seat** (so 5-10 compartments, one for every
+player at the table), and each compartment holds **one jewel** at the start of
+its carriage. The thieves want four jewels before the train reaches the coast.
+
+A carriage is a fresh set of compartments: a compartment robbed in one
+carriage is refilled in the next (the passengers' belongings are on the
+train, not in a single trunk). So each compartment can be robbed once per
+carriage, and the robberies carry the story from night to night.
 
 ## Roles (dealt in secret)
 
@@ -25,7 +31,8 @@ want four of them before the train reaches the coast.
 
 - **Inspector** (a passenger): once a night, checks one person's papers
   (learns whether they are on the thieves' side). Nobody else learns this.
-- **Thief**: chooses which trunk to rob each night.
+- **Thief**: chooses which compartment to rob each night. A thief can't rob
+  their own compartment or another thief's.
 - **Accomplice**: chooses which compartment the Inspector's check is blocked
   for that night (the check returns nothing).
 - Thieves know each other; the Inspector and passengers know only their own
@@ -35,9 +42,10 @@ want four of them before the train reaches the coast.
 
 Six carriages, so six nights. Each night, in this order:
 
-1. **Night actions** (private, at the same time): the Thief picks a trunk to
-   rob, each Accomplice picks a compartment to block, and the Inspector picks
-   one person to check. Each player sees only their own action.
+1. **Night actions** (private, at the same time): the Thief picks a
+   compartment to rob, each Accomplice picks a compartment to block, and the
+   Inspector picks one person to check. Each player sees only their own action.
+   One robbery per night at most, so six nights give at most six jewels.
 2. **Morning.** The robbery is shown to everyone: a jewel was taken from
    compartment X, and its owner is named. Who robbed it stays secret. The
    Inspector's check is shown to the Inspector alone.
@@ -45,8 +53,9 @@ Six carriages, so six nights. Each night, in this order:
    everyone votes to put one person off at the next station. The most votes
    goes; a tie puts nobody off.
 
-A trunk can be robbed only once. A person robbed in the night keeps their
-robbed mark for the rest of the game.
+A compartment can be robbed once per carriage. At the start of the next
+carriage every compartment holds a jewel again. Robbed owners are named only
+in that morning's notice.
 
 ## How it ends
 
@@ -75,7 +84,8 @@ the train, same as players.
 
 - **Bot passenger:** votes for the person with the most accusations in the
   table chat, or at random if none.
-- **Bot Thief:** robs a trunk whose owner has said the least, never a thief.
+- **Bot Thief:** robs the compartment whose owner has said the least, never a
+  thief.
 - **Bot Accomplice:** blocks the Inspector's likely pick (the person who has
   been accusing the most).
 - **Bot Inspector:** checks the person with the most votes against them, who
@@ -84,8 +94,8 @@ the train, same as players.
 
 ## Phone layout notes
 
-- **Carriage strip** at the top: six compartment tiles with a jewel or a
-  gap, and the robbed mark.
+- **Carriage strip** at the top: one compartment tile per seat (5-10 tiles),
+  each with a jewel or a gap for the robbery.
 - **Night screen:** shown only to players with a night action, with the
   compartments as tap targets. Everyone else sees "Sleeping".
 - **Morning:** a short robbery notice (no names but the victim's).
