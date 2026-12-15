@@ -1,7 +1,9 @@
 // OpenBOR spike (phase 3, #7): the GStreamer capture and encode step for the
 // game's picture and sound. It sends RTP (H.264 video, Opus audio) over
-// localhost UDP. Not published to LiveKit yet, and not wired into the server:
-// the LiveKit publisher is the next step and will read these ports.
+// localhost UDP. The sound is read from the runner's own audio sink (its
+// .monitor, see audio.ts), never from the default input (usually the microphone).
+// Not published to LiveKit yet, and not wired into the server: the LiveKit
+// publisher is the next step and will read these ports.
 
 import type { Command, SpikeConfig } from './spike';
 
@@ -11,17 +13,19 @@ export interface StreamConfig {
   videoKbps: number; // H.264 target bitrate, 200-8000
   videoPort: number; // localhost UDP port for the RTP video
   audioPort: number; // localhost UDP port for the RTP audio
-  audioDevice?: string; // a PulseAudio/PipeWire source name; default is the system default
+  // The runner's sink monitor, e.g. playhall_openbor_99.monitor. Required:
+  // audio is never taken from the default input.
+  audioDevice: string;
 }
 
-export const DEFAULT_STREAM: Omit<StreamConfig, 'display'> = {
+export const DEFAULT_STREAM: Omit<StreamConfig, 'display' | 'audioDevice'> = {
   fps: 60,
   videoKbps: 1500,
   videoPort: 5004,
   audioPort: 5006,
 };
 
-const DEVICE_NAME = /^[A-Za-z0-9._:-]+$/;
+const DEVICE_NAME = /^[A-Za-z0-9._:-]+\.monitor$/;
 
 // Builds the gst-launch-1.0 arguments as a list (no shell). Each chain is one
 // token per element or property, so nothing is split on spaces.
@@ -34,8 +38,12 @@ export function captureCommand(config: StreamConfig, width: number, height: numb
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Ports must be whole numbers from 1024 to 65535.');
   }
   if (config.videoPort === config.audioPort) throw new Error('Video and audio need different ports.');
-  if (config.audioDevice !== undefined && !DEVICE_NAME.test(config.audioDevice)) {
-    throw new Error('audioDevice may only contain letters, digits and . _ : -');
+  // Refuse without a sink monitor rather than fall back to the default input.
+  if (!config.audioDevice) {
+    throw new Error('Audio capture needs the runner\'s sink monitor (e.g. playhall_openbor_99.monitor). Refusing to capture the default input.');
+  }
+  if (!DEVICE_NAME.test(config.audioDevice)) {
+    throw new Error('audioDevice must be a sink monitor: a name ending in .monitor, with letters, digits and . _ : - only.');
   }
   const video = [
     'ximagesrc',
@@ -61,7 +69,7 @@ export function captureCommand(config: StreamConfig, width: number, height: numb
   ];
   const audio = [
     'pulsesrc',
-    ...(config.audioDevice ? [`device=${config.audioDevice}`] : []),
+    `device=${config.audioDevice}`,
     '!',
     'audioconvert',
     '!',
@@ -84,6 +92,11 @@ export function captureCommand(config: StreamConfig, width: number, height: numb
 }
 
 // The capture is for the screen the engine draws on, so it uses the spike's size.
-export function captureForSpike(spike: Pick<SpikeConfig, 'display' | 'width' | 'height'>, stream: Omit<StreamConfig, 'display'> = DEFAULT_STREAM): Command {
-  return captureCommand({ ...stream, display: spike.display }, spike.width, spike.height);
+// audioDevice is the runner's sink monitor; captureCommand refuses a missing one.
+export function captureForSpike(
+  spike: Pick<SpikeConfig, 'display' | 'width' | 'height'>,
+  audioDevice: string,
+  stream: Omit<StreamConfig, 'display' | 'audioDevice'> = DEFAULT_STREAM,
+): Command {
+  return captureCommand({ ...stream, display: spike.display, audioDevice }, spike.width, spike.height);
 }

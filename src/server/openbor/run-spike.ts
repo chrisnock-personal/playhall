@@ -2,9 +2,12 @@
 // Starts Xvfb and an OpenBOR build on a virtual display, then reads one JSON
 // per line from stdin, e.g. {"slot":1,"buttons":["attack"]}, and presses keys.
 // Before the engine starts it sets the four players' keys in the engine's
-// saved settings (Saves/bor.cfg). With OPENBOR_STREAM=1 it also starts the
-// GStreamer capture (RTP on localhost; not yet published to LiveKit).
-// Needs Xvfb, xdotool and a local engine build. Not used by the server.
+// saved settings (Saves/bor.cfg). With OPENBOR_STREAM=1 it also creates a
+// null audio sink, plays the engine's sound into it, and starts the GStreamer
+// capture of that sink's monitor (RTP on localhost; not yet published to LiveKit).
+// Stops cleanly on SIGINT, SIGTERM, SIGHUP, stdin closing, an uncaught error,
+// or the engine exiting. Needs Xvfb, xdotool, pactl (PulseAudio or PipeWire)
+// with OPENBOR_STREAM=1, and a local engine build. Not used by the server.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,6 +26,8 @@ import {
 import { InputState, parsePlayerInput } from './keymap';
 import { withBindings } from './config';
 import { captureForSpike } from './stream';
+import { NullSink } from './audio';
+import { Session, childStoppable, type ChildLike } from './session';
 
 const loaded = spikeConfigFromEnv();
 if (typeof loaded === 'string') {
@@ -31,6 +36,9 @@ if (typeof loaded === 'string') {
 }
 
 const cfg = loaded as SpikeConfig;
+const streaming = process.env.OPENBOR_STREAM === '1';
+// Give Xvfb a moment to open the display before the engine starts.
+const ENGINE_DELAY_MS = 1000;
 
 // Creates the engine's folders and writes our key bindings into its saved
 // settings, which the engine reads when it starts.
@@ -45,30 +53,6 @@ function prepareGameDir(dir: string): void {
   fs.writeFileSync(savePath, withBindings(fs.readFileSync(savePath)));
 }
 
-try {
-  prepareGameDir(cfg.gameDir);
-} catch (err) {
-  console.error((err as Error).message);
-  process.exit(1);
-}
-
-function start(command: Command): ChildProcess {
-  const child = spawn(command.file, command.args, {
-    cwd: command.cwd,
-    env: { ...process.env, ...command.env },
-    stdio: ['ignore', 'inherit', 'inherit'],
-  });
-  child.on('error', (err) => {
-    console.error(`${command.file} failed to start: ${err.message}`);
-    process.exitCode = 1;
-  });
-  return child;
-}
-
-function sendKey(command: Command): void {
-  void sendKeyAsync(command);
-}
-
 function sendKeyAsync(command: Command): Promise<void> {
   return new Promise((resolve) => {
     execFile(command.file, command.args, { env: { ...process.env, ...command.env } }, (err) => {
@@ -78,53 +62,139 @@ function sendKeyAsync(command: Command): Promise<void> {
   });
 }
 
-const xvfb = start(xvfbCommand(cfg));
-// Give Xvfb a moment to open the display before the engine starts.
-const engineDelayMs = 1000;
-let engine: ChildProcess | null = null;
-let capture: ChildProcess | null = null;
-const timer = setTimeout(() => {
-  engine = start(engineCommand(cfg));
-  if (process.env.OPENBOR_STREAM === '1') capture = start(captureForSpike(cfg));
-}, engineDelayMs);
-
 const state = new InputState();
-const rl = readline.createInterface({ input: process.stdin });
-rl.on('line', (line) => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    console.error('Not JSON; ignored.');
-    return;
-  }
-  const input = parsePlayerInput(parsed);
-  if (!input) {
-    console.error('Bad input (slot 1-4, known buttons only); ignored.');
-    return;
-  }
-  for (const change of state.apply(input)) {
-    sendKey(keyCommand(cfg.display, change.key, change.down));
-  }
-});
 
-let stopping: Promise<void> | null = null;
-// Releases every held key first, and only then stops the engine and Xvfb, so
-// the key releases still have a display to reach.
-function shutdown(): Promise<void> {
-  stopping ??= (async () => {
-    clearTimeout(timer);
-    const releases = ([1, 2, 3, 4] as const).flatMap((slot) => state.releaseAll(slot));
-    await Promise.all(releases.map((change) => sendKeyAsync(keyCommand(cfg.display, change.key, false))));
-    engine?.kill();
-    capture?.kill();
-    xvfb.kill();
-  })();
-  return stopping;
+// Releases every held key first, so the key releases still have a display to reach.
+async function releaseKeys(): Promise<void> {
+  const releases = ([1, 2, 3, 4] as const).flatMap((slot) => state.releaseAll(slot));
+  await Promise.all(releases.map((change) => sendKeyAsync(keyCommand(cfg.display, change.key, false))));
 }
-process.on('SIGINT', () => {
-  void shutdown().then(() => process.exit(0));
-});
-rl.on('close', () => {
-  void shutdown().then(() => process.exit(0));
-});
+
+const session = new Session({ log: (line) => console.error(line), beforeStop: releaseKeys });
+
+function describeExit(code: number | null, signal: NodeJS.Signals | null): string {
+  return code !== null ? `exit code ${code}` : `signal ${signal}`;
+}
+
+// Says why, then stops everything and exits with an error code.
+function fail(message: string): void {
+  console.error(message);
+  void session.stop().finally(() => process.exit(1));
+}
+
+// Starts a child and registers it so the session stops it. onError handles a
+// failure to start (e.g. the binary is missing), not a crash later on.
+function startChild(name: string, command: Command, onError: (err: Error) => void): ChildProcess {
+  const child = spawn(command.file, command.args, {
+    cwd: command.cwd,
+    env: { ...process.env, ...command.env },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  child.on('error', onError);
+  session.add(childStoppable(name, child as ChildLike));
+  return child;
+}
+
+async function main(): Promise<void> {
+  try {
+    prepareGameDir(cfg.gameDir);
+  } catch (err) {
+    fail((err as Error).message);
+    return;
+  }
+
+  // The audio sink first: the engine plays into it and the capture reads it.
+  // If it can't be made, audio capture is refused (no default-input fallback).
+  let sink: NullSink | null = null;
+  if (streaming) {
+    const created = session.add(new NullSink(cfg.display));
+    try {
+      await created.load();
+      sink = created;
+    } catch (err) {
+      console.error(
+        `Audio capture refused: no audio sink (${(err as Error).message}). The engine stays silent and no capture starts.`,
+      );
+    }
+    // A stop that began while the sink was loading missed it: remove it now.
+    if (session.isStopping) {
+      created.stopNow();
+      return;
+    }
+  }
+
+  const xvfb = startChild('Xvfb', xvfbCommand(cfg), (err) => fail(`Xvfb could not start: ${err.message}.`));
+  xvfb.on('exit', (code, signal) => {
+    if (!session.isStopping) fail(`Xvfb stopped on its own (${describeExit(code, signal)}).`);
+  });
+
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on('line', (line) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      console.error('Not JSON; ignored.');
+      return;
+    }
+    const input = parsePlayerInput(parsed);
+    if (!input) {
+      console.error('Bad input (slot 1-4, known buttons only); ignored.');
+      return;
+    }
+    for (const change of state.apply(input)) {
+      void sendKeyAsync(keyCommand(cfg.display, change.key, change.down));
+    }
+  });
+  rl.on('close', () => stopThen(0));
+
+  await new Promise((resolve) => setTimeout(resolve, ENGINE_DELAY_MS));
+  if (session.isStopping) return;
+
+  const engine = startChild('OpenBOR', engineCommand(cfg, sink?.name), (err) =>
+    fail(`OpenBOR could not start: ${err.message}.`),
+  );
+  engine.on('exit', (code, signal) => {
+    if (session.isStopping) return;
+    console.error(`OpenBOR exited (${describeExit(code, signal)}). Stopping the capture and Xvfb.`);
+    stopThen(code ?? 1);
+  });
+
+  // SDL plays to the host's default sink and ignores PULSE_SINK, so keep the
+  // engine's audio on this runner's sink until the sink is removed.
+  if (sink && engine.pid !== undefined) {
+    sink.routeProcess(engine.pid, (moved) => console.error(`Routed ${moved} OpenBOR audio stream(s) to the runner's sink.`)).catch(
+      (err: Error) => console.error(`Could not route the engine's audio to its sink: ${err.message}`),
+    );
+  }
+
+  if (streaming && sink) {
+    startChild('Capture', captureForSpike(cfg, sink.monitor), (err) =>
+
+      console.error(`Capture could not start: ${err.message}. The engine keeps running without a stream.`),
+    );
+  } else if (streaming) {
+    console.error('Capture not started: there is no audio sink to capture.');
+  }
+}
+
+function stopThen(exitCode: number): void {
+  void session.stop().then(() => process.exit(exitCode));
+}
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  process.on(signal, () => {
+    // tsx relays a signal to the runner, so one Ctrl-C can arrive twice: log once.
+    if (session.isStopping) return;
+    console.error(`${signal}: stopping.`);
+    stopThen(0);
+  });
+}
+process.on('uncaughtException', (err) => fail(`Unexpected error: ${err.message}`));
+process.on('unhandledRejection', (reason) =>
+  fail(`Unexpected error: ${reason instanceof Error ? reason.message : String(reason)}`),
+);
+// Last resort on any exit, including process.exit() from fail(): kill what's still running.
+process.on('exit', () => session.stopNow());
+
+main().catch((err: unknown) => fail(`Unexpected error: ${err instanceof Error ? err.message : String(err)}`));

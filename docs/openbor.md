@@ -147,8 +147,9 @@ Build: OpenBOR v4.0 Build 7533, the official Linux AppImage from
 github.com/DCurrent/openbor (release v7533). Kept outside the repo; nothing from
 the engine or a game is committed.
 
-- **Headless:** runs under Xvfb at 640×480×24 and draws its start screen. Sound
-  is off here (`SDL_AUDIODRIVER=dummy`).
+- **Headless:** runs under Xvfb at 640×480×24 and draws its start screen. With
+  streaming on, its sound goes to the runner's own null sink (see Streaming);
+  without it, sound is off (`SDL_AUDIODRIVER=dummy`).
 - **Launch arguments:** none needed. It reads its folders from the directory it
   starts in: `Paks/` (mods, `.pak` files), `Saves/` (settings), `Logs/`.
 - **Config file:** `Saves/bor.cfg`, 324 bytes, version 0x00033748. The engine
@@ -182,18 +183,38 @@ the engine or a game is committed.
 3. `PLAYHALL_OPENBOR_SPIKE=1 OPENBOR_BIN=/path/to/OpenBOR npm run openbor:spike`,
    then send key lines on stdin.
 
-Needs `Xvfb` and `xdotool` installed. Optional: `OPENBOR_DISPLAY`,
-`OPENBOR_WIDTH`/`OPENBOR_HEIGHT`, `OPENBOR_ARGS`, and `OPENBOR_STREAM=1`.
+Needs `Xvfb`, `xdotool` and `pactl` (PulseAudio or PipeWire) installed.
+Optional: `OPENBOR_DISPLAY`, `OPENBOR_WIDTH`/`OPENBOR_HEIGHT`, `OPENBOR_ARGS`,
+and `OPENBOR_STREAM=1`. `OPENBOR_STREAM=1` also needs `gst-launch-1.0` with the
+GStreamer plugins listed below.
 
 ### Streaming (not published yet)
 
+- **Sound:** each runner loads its own null sink, `playhall_openbor_<N>` (N is
+  the X display number, e.g. 99 for `:99`), and the engine plays into it (SDL's
+  PulseAudio driver, `PULSE_SINK` set). The capture reads that sink's monitor
+  (`playhall_openbor_<N>.monitor`), so it records the game, never the default
+  input (usually the microphone). The sink is removed when the runner stops.
+  SDL connects to the host's default sink by name and ignores `PULSE_SINK`, so
+  the runner moves the engine's stream onto its sink, and keeps it there, while
+  the runner runs. There is a brief moment at start before that move.
+- If the sink can't be created, the runner refuses audio capture: the engine
+  stays silent, no capture starts, and video still runs. Xvfb or the engine
+  failing to start stops the runner.
 - Video: `ximagesrc` (the virtual screen) → `openh264enc` (1.5 Mbps, 60 fps) →
-  RTP to `127.0.0.1:5004`. Audio: `pulsesrc` → Opus → RTP to `127.0.0.1:5006`.
-  Each chain has a queue before its UDP sink; without it GStreamer warns about
-  latency.
-- Checked locally: the pipeline runs with no warnings, and packets arrive on both
-  ports (in 4 s: 245 video, 96 audio). The screen was blank, so the bitrate
-  isn't meaningful yet.
+  RTP to `127.0.0.1:5004`. Audio: `pulsesrc device=playhall_openbor_<N>.monitor`
+  → Opus → RTP to `127.0.0.1:5006`. Each chain has a queue before its UDP sink;
+  without it GStreamer warns about latency.
+- **Shutdown:** SIGINT, SIGTERM and SIGHUP stop the engine, the capture, Xvfb
+  and the sink. So do the engine exiting, an uncaught error, and a failed
+  start. A SIGKILL of the runner itself is not handled, so its children can
+  survive it; the container boundary (podman) is what covers that.
+- Checked locally, with the engine's sound on the monitor: 201 audio packets
+  and 247 video packets in 4 s on the two ports. Opus packets are 20 ms each, so
+  the packet count does not change with sound. The bytes do: with a test tone
+  played into the sink, the same 201 audio packets carried 34,617 bytes, up from
+  3,015 with the engine running and nothing else played. That is what shows the
+  monitor carries the sound. The video bitrate was not measured here.
 - This GStreamer build has no `x264enc`, `avenc_h264` or `whipclientsink`, so
   H.264 comes from openh264.
 - **Not done: LiveKit publishing.** Options: (a) LiveKit ingress over WHIP (needs
