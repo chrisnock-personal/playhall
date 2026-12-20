@@ -1,5 +1,4 @@
-import { chromium } from 'playwright';
-import { MUTE_CHROMIUM_ARGS } from './mute.mjs';
+import { launchMuted } from './mute.mjs';
 import WebSocket from 'ws';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -41,7 +40,7 @@ const setRule = async (on) => {
 };
 await setRule(true);
 
-const b = await chromium.launch({ args: [...MUTE_CHROMIUM_ARGS, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${fixture}`, '--autoplay-policy=no-user-gesture-required'] });
+const b = await launchMuted('chromium', { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${fixture}`, '--autoplay-policy=no-user-gesture-required'] });
 const errors = [];
 const posts = [];
 const open = async (s, who) => {
