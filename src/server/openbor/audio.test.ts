@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appNameFor, parseSinks, routeDelayMs, untaggedRemoval, sinkNameFor, monitorOf, loadSinkCommand, unloadSinkCommand, parseModuleId, hasSource, parseSinkInputs, streamsToMove, sinkModules, isProcessAlive, NullSink, type PactlRun } from './audio';
+import { appNameFor, parseSinks, routeDelayMs, untaggedRemoval, sinkNameFor, monitorOf, loadSinkCommand, unloadSinkCommand, parseModuleId, hasSource, parseSinkInputs, streamsToMove, sinkModules, isProcessAlive, pulseServerAddress, NullSink, type PactlRun } from './audio';
 
 test('each runner gets its own sink, named after its display, and its monitor', () => {
   assert.equal(sinkNameFor(':99'), 'playhall_openbor_99');
@@ -462,4 +462,136 @@ test('a different failure while already failing is reported too', async () => {
   await sink.routeProcess(9413, undefined, 5, (m) => errors.push(m));
   await stop;
   assert.deepEqual(errors, ['pactl timed out', 'Connection refused']);
+});
+
+// A pactl whose module list shows `appearing` only on the second look (after this
+// runner has loaded), as when another module loads between the two looks.
+function pactlWithLateModule(appearing: string) {
+  const calls: string[][] = [];
+  let listings = 0;
+  let loaded = false;
+  const run: PactlRun = async (args) => {
+    calls.push(args);
+    if (args[0] === 'list' && args[2] === 'modules') {
+      listings++;
+      const mine = loaded ? '200\tmodule-null-sink\tsink_name=playhall_openbor_99 sink_properties="playhall.owner_pid=1"\n' : '';
+      return listings >= 2 ? `${appearing}\n${mine}` : mine;
+    }
+    if (args[0] === 'load-module') {
+      loaded = true;
+      return '200\n';
+    }
+    if (args[0] === 'list' && args[2] === 'sources') return '1\tplayhall_openbor_99.monitor\tPipeWire\n';
+    if (args[0] === 'unload-module') return '';
+    throw new Error(`unexpected pactl call: ${args.join(' ')}`);
+  };
+  return { run, calls };
+}
+
+test('a same-name sink whose owner stopped, appearing between the two looks, is unloaded and this runner keeps its sink', async () => {
+  const dead = spawnSync(process.execPath, ['-e', '']).pid as number;
+  // Module 150 is earlier than this runner's 200, so without the unload this runner would back off.
+  const pactl = pactlWithLateModule(
+    `150\tmodule-null-sink\tsink_name=playhall_openbor_99 sink_properties="playhall.owner_pid=${dead}"`,
+  );
+  const sink = new NullSink(':99', process.pid, pactl.run);
+  await sink.load();
+  assert.deepEqual(
+    pactl.calls.filter((call) => call[0] === 'unload-module'),
+    [['unload-module', '150']],
+    'only the stopped runner\'s module was removed',
+  );
+});
+
+test('an untagged same-name sink with a lower module number appearing between the two looks gets the untagged message and its command', async () => {
+  const pactl = pactlWithLateModule('150\tmodule-null-sink\tsink_name=playhall_openbor_99 sink_properties="device.description=Playhall-OpenBOR"');
+  const sink = new NullSink(':99', process.pid, pactl.run);
+  await assert.rejects(
+    sink.load(),
+    (err: Error) =>
+      /no owner tag/.test(err.message) && /pactl unload-module 150/.test(err.message) && !/same moment/.test(err.message),
+  );
+  assert.deepEqual(
+    pactl.calls.filter((call) => call[0] === 'unload-module'),
+    [['unload-module', '200']],
+    'this runner removed only its own module; the untagged one is left alone',
+  );
+});
+
+test('a live runner\'s sink with a lower module number appearing between the two looks is still the same-moment case', async () => {
+  const pactl = pactlWithLateModule(
+    `150\tmodule-null-sink\tsink_name=playhall_openbor_99 sink_properties="playhall.owner_pid=${process.pid}"`,
+  );
+  const sink = new NullSink(':99', process.pid, pactl.run);
+  await assert.rejects(sink.load(), /same moment/);
+});
+
+// Routing with a sink listing the test chooses, to see which sink number is used.
+function listingPactl(sinksListing: string) {
+  const calls: string[][] = [];
+  const run: PactlRun = async (args) => {
+    calls.push(args);
+    if (args[0] === 'list' && args[2] === 'modules') return calls.some((c) => c[0] === 'load-module') ? '200\tmodule-null-sink\tsink_name=playhall_openbor_99 sink_properties="playhall.owner_pid=1"\n' : '';
+    if (args[0] === 'load-module') return '200\n';
+    if (args[0] === 'list' && args[2] === 'sources') return '1\tplayhall_openbor_99.monitor\tPipeWire\n';
+    if (args[0] === 'list' && args[1] === 'sinks') return sinksListing;
+    if (args[0] === 'list' && args[1] === 'sink-inputs') return 'Sink Input #55\n\tSink: 3\n\tProperties:\n\t\tapplication.process.id = "9413"\n';
+    if (args[0] === 'move-sink-input' || args[0] === 'unload-module') return '';
+    throw new Error(`unexpected pactl call: ${args.join(' ')}`);
+  };
+  return { run, calls };
+}
+
+async function routeOnce(sink: NullSink): Promise<string[]> {
+  const errors: string[] = [];
+  const stop = stopAfter(sink, 40);
+  await sink.routeProcess(9413, undefined, 5, (message) => errors.push(message));
+  await stop;
+  return errors;
+}
+
+test('a sound server that does not report Owner Module: the one sink with this name is used', async () => {
+  const pactl = listingPactl('Sink #7\n\tName: playhall_openbor_99\n\tState: IDLE\n');
+  const sink = new NullSink(':99', process.pid, pactl.run);
+  await sink.load();
+  assert.deepEqual(await routeOnce(sink), []);
+  assert.deepEqual(pactl.calls.find((call) => call[0] === 'move-sink-input'), ['move-sink-input', '55', '7']);
+});
+
+test('without Owner Module and with two sinks of this name, routing refuses to guess and says why', async () => {
+  const pactl = listingPactl('Sink #5\n\tName: playhall_openbor_99\nSink #7\n\tName: playhall_openbor_99\n');
+  const sink = new NullSink(':99', process.pid, pactl.run);
+  await sink.load();
+  const errors = await routeOnce(sink);
+  assert.equal(errors.length, 1, 'reported once');
+  assert.match(errors[0], /does not say which module owns/);
+  assert.equal(pactl.calls.some((call) => call[0] === 'move-sink-input'), false, 'nothing was moved to a guessed sink');
+});
+
+test('a single same-name sink that reports another module is not this runner\'s and is not used', async () => {
+  const pactl = listingPactl('Sink #5\n\tName: playhall_openbor_99\n\tOwner Module: 100\n');
+  const sink = new NullSink(':99', process.pid, pactl.run);
+  await sink.load();
+  const errors = await routeOnce(sink);
+  assert.match(errors[0], /is not listed/);
+  assert.equal(pactl.calls.some((call) => call[0] === 'move-sink-input'), false);
+});
+
+test('makeDefault sets this sink as the server default, by name', async () => {
+  const pactl = fakePactl();
+  const calls: string[][] = [];
+  const sink = new NullSink(':99', process.pid, async (args) => {
+    calls.push(args);
+    return pactl.run(args.slice(0, 1)[0] === 'set-default-sink' ? ['list', 'short', 'modules'] : args);
+  });
+  await sink.load();
+  await sink.makeDefault();
+  assert.deepEqual(calls.at(-1), ['set-default-sink', 'playhall_openbor_99']);
+});
+
+test('a sound server address must be a local socket, so nothing is pointed at another host', () => {
+  assert.equal(pulseServerAddress('unix:/tmp/phaud-abc/run/pulse/native'), 'unix:/tmp/phaud-abc/run/pulse/native');
+  assert.throws(() => pulseServerAddress('tcp:example.com'), /unix:\/path/);
+  assert.throws(() => pulseServerAddress('unix:/tmp/x; rm -rf'), /unix:\/path/);
+  assert.throws(() => pulseServerAddress(''), /unix:\/path/);
 });

@@ -6,6 +6,7 @@
 // LiveKit publisher (publish.ts, OPENBOR_LIVEKIT=1). Not wired into the server.
 
 import type { Command, SpikeConfig } from './spike';
+import { pulseServerAddress } from './audio';
 
 export interface StreamConfig {
   display: string; // the Xvfb display to capture, e.g. ":99"
@@ -16,6 +17,8 @@ export interface StreamConfig {
   // The runner's sink monitor, e.g. playhall_openbor_99.monitor. Required:
   // audio is never taken from the default input.
   audioDevice: string;
+  // The sound server the sink lives on (audio-server.ts); unset is the host's.
+  pulseServer?: string;
 }
 
 export const DEFAULT_STREAM: Omit<StreamConfig, 'display' | 'audioDevice'> = {
@@ -26,6 +29,11 @@ export const DEFAULT_STREAM: Omit<StreamConfig, 'display' | 'audioDevice'> = {
 };
 
 const DEVICE_NAME = /^[A-Za-z0-9._:-]+\.monitor$/;
+
+// The capture reads the sink from the runner's own sound server when it has one.
+function pulseEnv(server?: string): { env: Record<string, string> } | Record<string, never> {
+  return server ? { env: { PULSE_SERVER: pulseServerAddress(server) } } : {};
+}
 
 // Builds the gst-launch-1.0 arguments as a list (no shell). Each chain is one
 // token per element or property, so nothing is split on spaces.
@@ -88,7 +96,7 @@ export function captureCommand(config: StreamConfig, width: number, height: numb
     'host=127.0.0.1',
     `port=${config.audioPort}`,
   ];
-  return { file: 'gst-launch-1.0', args: ['-e', ...video, ...audio] };
+  return { file: 'gst-launch-1.0', args: ['-e', ...video, ...audio], ...pulseEnv(config.pulseServer) };
 }
 
 // ---- raw capture for the LiveKit publisher (publish.ts) ----------------
@@ -105,6 +113,7 @@ export interface RawCaptureConfig {
   display: string;
   fps: number; // 1-60
   audioDevice: string; // the runner's sink monitor, as for captureCommand
+  pulseServer?: string; // as for captureCommand
 }
 
 /** Bytes in one I420 frame: a full-size luma plane and two quarter-size chroma planes. */
@@ -160,7 +169,7 @@ export function rawCaptureCommand(config: RawCaptureConfig, width: number, heigh
     `fd=${RAW_AUDIO_FD}`,
     'sync=false',
   ];
-  return { file: 'gst-launch-1.0', args: ['-q', '-e', ...video, ...audio] };
+  return { file: 'gst-launch-1.0', args: ['-q', '-e', ...video, ...audio], ...pulseEnv(config.pulseServer) };
 }
 
 /** Cuts a byte stream into fixed-size frames (pipes deliver arbitrary chunks). */
@@ -193,6 +202,7 @@ export function captureForSpike(
   spike: Pick<SpikeConfig, 'display' | 'width' | 'height'>,
   audioDevice: string,
   stream: Omit<StreamConfig, 'display' | 'audioDevice'> = DEFAULT_STREAM,
+  pulseServer?: string,
 ): Command {
-  return captureCommand({ ...stream, display: spike.display, audioDevice }, spike.width, spike.height);
+  return captureCommand({ ...stream, display: spike.display, audioDevice, pulseServer }, spike.width, spike.height);
 }
