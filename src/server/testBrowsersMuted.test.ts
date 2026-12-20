@@ -5,9 +5,10 @@
 // a browser or playing anything.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { MUTE_CHROMIUM_ARGS, MUTE_FIREFOX_PREFS, isNullSink, mutedLaunchOptions } from '../../tests/mute.mjs';
+import { MUTE_CHROMIUM_ARGS, MUTE_FIREFOX_PREFS, isNullSink, launchMuted, mutedLaunchOptions } from '../../tests/mute.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const LAUNCHER = join('tests', 'mute.mjs');
@@ -53,6 +54,34 @@ test('launchMuted applies the mute after the caller’s options', () => {
   assert.deepEqual(mutedLaunchOptions('firefox').firefoxUserPrefs, { 'media.volume_scale': '0.0' });
 
   assert.throws(() => mutedLaunchOptions('opera'), /Unknown browser opera/);
+});
+
+test('ignoreDefaultArgs can’t take the Chromium mute flag out', () => {
+  const ignore = ['--mute-audio', '--hide-scrollbars'];
+  const listed = mutedLaunchOptions('chromium', { ignoreDefaultArgs: ignore });
+  assert.deepEqual(listed.ignoreDefaultArgs, ['--hide-scrollbars']);
+  assert.deepEqual(listed.args, ['--mute-audio']);
+  assert.deepEqual(ignore, ['--mute-audio', '--hide-scrollbars'], 'the caller’s list is not changed');
+  assert.equal(mutedLaunchOptions('chromium', { ignoreDefaultArgs: true }).ignoreDefaultArgs, true);
+  assert.ok(!('ignoreDefaultArgs' in mutedLaunchOptions('chromium')));
+});
+
+test('Playwright really passes the mute flag to Chromium, whatever is in ignoreDefaultArgs', async () => {
+  // A stand-in browser that writes down its arguments and exits, so nothing plays.
+  const dir = mkdtempSync(join(tmpdir(), 'mute-argv-'));
+  try {
+    const executablePath = join(dir, 'browser');
+    const argv = join(dir, 'argv');
+    writeFileSync(executablePath, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argv}'\nexit 1\n`, { mode: 0o755 });
+    for (const ignoreDefaultArgs of [undefined, true, ['--mute-audio'], ['--mute-audio', '--hide-scrollbars']]) {
+      rmSync(argv, { force: true });
+      await assert.rejects(launchMuted('chromium', { executablePath, ignoreDefaultArgs }));
+      const args = readFileSync(argv, 'utf8').split('\n');
+      assert.ok(args.includes('--mute-audio'), `not muted with ignoreDefaultArgs: ${JSON.stringify(ignoreDefaultArgs)}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('WebKit refuses to start outside CI unless it is on a null sink', () => {
