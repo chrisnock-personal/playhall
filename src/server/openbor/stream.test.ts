@@ -107,3 +107,13 @@ test('the frame cutter refuses a size that is not a positive whole number', () =
   assert.throws(() => new FrameCutter(0), /positive whole number/);
   assert.throws(() => new FrameCutter(1.5), /positive whole number/);
 });
+
+test('the capture reads the sink from the runner\'s own sound server when it has one', () => {
+  const server = 'unix:/tmp/phaud-abc/run/pulse/native';
+  assert.equal(captureCommand(base, 640, 480).env, undefined, 'the host\'s server by default');
+  assert.deepEqual(captureCommand({ ...base, pulseServer: server }, 640, 480).env, { PULSE_SERVER: server });
+  assert.deepEqual(rawCaptureCommand({ display: ':99', fps: 30, audioDevice: MONITOR, pulseServer: server }, 640, 480).env, { PULSE_SERVER: server });
+  assert.equal(rawCaptureCommand({ display: ':99', fps: 30, audioDevice: MONITOR }, 640, 480).env, undefined);
+  assert.deepEqual(captureForSpike({ display: ':99', width: 640, height: 480 }, MONITOR, undefined, server).env, { PULSE_SERVER: server });
+  assert.throws(() => captureCommand({ ...base, pulseServer: 'tcp:somewhere' }, 640, 480), /unix:\/path/);
+});

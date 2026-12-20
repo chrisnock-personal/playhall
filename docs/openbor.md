@@ -30,8 +30,8 @@ network). I'd do it before phase 3.
 
 **A runner per room.** Starting an OpenBOR room starts one container
 (`playhall-openbor`, from our own image): OpenBOR built for Linux, a virtual
-display (Xvfb), a null audio sink (PulseAudio/PipeWire), and a small Playhall
-agent. The controller starts and stops runners over the podman API socket (as
+display (Xvfb), a null audio sink in a sound server of its own (PipeWire),
+and a small Playhall agent. The controller starts and stops runners over the podman API socket (as
 Parley's health page reads containers today), with CPU and memory limits and a
 cap on runners at once. Stopping the room or an idle timeout removes the
 runner.
@@ -203,7 +203,8 @@ the engine or a game is committed.
 3. `PLAYHALL_OPENBOR_SPIKE=1 OPENBOR_BIN=/path/to/OpenBOR npm run openbor:spike`,
    then send key lines on stdin.
 
-Needs `Xvfb`, `xdotool` and `pactl` (PulseAudio or PipeWire) installed.
+Needs `Xvfb`, `xdotool` and `pactl` installed. With `OPENBOR_STREAM=1` it also
+needs `pipewire`, `wireplumber` and `pipewire-pulse` (see Streaming).
 The engine is always started on X11 on the runner's own display: the runner sets
 `SDL_VIDEODRIVER=x11` and `DISPLAY=<OPENBOR_DISPLAY>`, and removes `WAYLAND_DISPLAY`
 and `WAYLAND_SOCKET` from the engine's environment. Without that, SDL on a
@@ -228,7 +229,9 @@ GStreamer plugins listed below.
   version of the spike) is left alone too, because nothing says whether it is in
   use: the runner refuses audio capture and prints the
   `pactl unload-module <id>` command to run if the sink is stale. It removes a
-  same-name sink only when the runner that tagged it has stopped.
+  same-name sink only when the runner that tagged it has stopped. An untagged
+  same-name sink that appears between the two looks (below) gets the same
+  message and command.
   Two runners that start on one display at the same moment can both pass those
   checks before either has loaded a sink. After loading, each looks again: the
   runner whose sink module has the higher number unloads only its own module
@@ -238,13 +241,44 @@ GStreamer plugins listed below.
   sink with the same name is never picked, and it moves streams by the sink's
   number, not its name.
   SDL connects to the host's default sink by name and ignores `PULSE_SINK`, so
-  the runner moves the engine's stream onto its sink, and keeps it there, while
-  the runner runs. A `pactl` call that fails during this (a timeout, say) is
-  logged and the next pass tries again; routing only ends when the runner
-  stops. For the first 2 seconds it checks every 50 ms, then every 250 ms, so
-  the time the engine's sound plays on the host's default sink is short. It is
-  not zero: that first stream can play for a moment before it is moved.
-- **Stream memory:** the sound server remembers which sink an app's stream was
+  on the host's own sound server the engine's first stream would start on the
+  host's default output. By default (`OPENBOR_AUDIO_SERVER=private`) the runner
+  therefore starts a sound server of its own (see below) and the engine and the
+  capture connect to that one only (`PULSE_SERVER`), so there is no real output
+  for a stream to land on.
+- **The runner's own sound server (the default, #176):** the runner starts
+  `pipewire`, `wireplumber` (profile `policy`, which has no sound card,
+  Bluetooth or camera monitors) and `pipewire-pulse` in a private folder
+  (`/tmp/phaud-XXXXXX`, mode 0700), with their runtime, config and state paths
+  all inside it. The server has one placeholder sink (`auto_null`); the runner
+  loads its null sink into it and makes it the default, so the engine's stream
+  starts on that sink from its first sample. Network speaker discovery (AirPlay)
+  is switched off, and the runner then checks the server's sink list and refuses
+  to use it if anything but the placeholder is there. WirePlumber's stream
+  memory lives in the private folder too, so the user's own settings are never
+  read or changed. Everything is stopped and the folder removed when the runner
+  stops. If the server or the sink can't be made, the runner refuses audio
+  capture: the engine is started on the silent driver, never on the host's
+  output. It needs `pipewire`, `wireplumber` and `pipewire-pulse` installed (a
+  host that only has PulseAudio can use `OPENBOR_AUDIO_SERVER=shared`).
+  A runner killed with SIGKILL cannot clean up: its three processes keep running
+  and its folder stays until the next runner starts. That one ends the processes
+  and removes the folder, but only when the runner named in the folder's `owner`
+  file is gone, so runners still going keep their sound. Don't clear
+  `/tmp/phaud-*` by hand: that would also take down live runners.
+- **`OPENBOR_AUDIO_SERVER=shared`** is the older way, for a host with no real
+  outputs (or where the host's server is the one wanted): the runner's sink is
+  loaded on the host's server, and the engine's stream is moved onto it. A
+  `pactl` call that fails during this (a timeout, say) is logged and the next
+  pass tries again; routing only ends when the runner stops. For the first 2
+  seconds it checks every 50 ms, then every 250 ms. That gap is short but not
+  zero: the first stream can play on the host's default output for a moment
+  before it is moved. Do not use it on a machine where that matters.
+  If the sound server does not report which module owns a sink ("Owner Module"),
+  the runner uses the one sink with the runner's name; with two such sinks it
+  can't tell which is its own and says so (routing logs it) instead of guessing.
+- **Stream memory** (matters with `shared`; the private server's is thrown away
+  with it): the sound server remembers which sink an app's stream was
   moved to, by app name. With one name for every runner, the next engine could
   open straight onto another runner's sink and bleed into that room's capture.
   So each engine gets its own app name, `playhall-openbor-<N>`

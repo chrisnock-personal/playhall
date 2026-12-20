@@ -7,7 +7,9 @@
 // WebRTC stats and Web Audio analysers keep working.
 //
 // Chromium and Firefox are muted by a flag and a preference, applied after the
-// caller's own options so nothing passed in can undo them. WebKit (Playwright's
+// caller's own options so nothing passed in can undo them. Playwright filters
+// its final arguments, ours included, through ignoreDefaultArgs, so the mute
+// flag is taken out of that list too. WebKit (Playwright's
 // Safari engine) has no mute switch, so it refuses to start unless it runs in
 // CI (no speakers there) or WEBKIT_NULL_SINK names an existing null sink, which
 // then gets its sound from the moment each stream is created (PULSE_SINK).
@@ -44,7 +46,15 @@ function listModules() {
  * null sink. `env` and `modules` are for tests.
  */
 export function mutedLaunchOptions(engine, options = {}, env = process.env, modules = listModules) {
-  if (engine === 'chromium') return { ...options, args: [...(options.args ?? []), ...MUTE_CHROMIUM_ARGS] };
+  if (engine === 'chromium') {
+    const muted = { ...options, args: [...(options.args ?? []), ...MUTE_CHROMIUM_ARGS] };
+    // A list here removes matching arguments from ours as well. `true` only
+    // drops Playwright's own defaults, so the mute flag stays.
+    if (Array.isArray(options.ignoreDefaultArgs)) {
+      muted.ignoreDefaultArgs = options.ignoreDefaultArgs.filter((arg) => !MUTE_CHROMIUM_ARGS.includes(arg));
+    }
+    return muted;
+  }
   if (engine === 'firefox') return { ...options, firefoxUserPrefs: { ...options.firefoxUserPrefs, ...MUTE_FIREFOX_PREFS } };
   if (engine === 'webkit') {
     if (env.CI) return { ...options };

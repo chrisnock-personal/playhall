@@ -2,14 +2,15 @@
 // Starts Xvfb and an OpenBOR build on a virtual display, then reads one JSON
 // per line from stdin, e.g. {"slot":1,"buttons":["attack"]}, and presses keys.
 // Before the engine starts it sets the four players' keys in the engine's
-// saved settings (Saves/bor.cfg). With OPENBOR_STREAM=1 it also creates a
-// null audio sink, plays the engine's sound into it, and starts the GStreamer
+// saved settings (Saves/bor.cfg). With OPENBOR_STREAM=1 it also starts a sound
+// server of its own (audio-server.ts; OPENBOR_AUDIO_SERVER=shared uses the
+// host's instead), creates a null audio sink there, plays the engine's sound into it, and starts the GStreamer
 // capture of that sink's monitor (RTP on localhost). With OPENBOR_LIVEKIT=1 as
 // well, it sends the picture and sound into a Playhall room's table channel
 // instead, and also takes the seated players' buttons from there (publish.ts).
 // Stops cleanly on SIGINT, SIGTERM, SIGHUP, stdin closing, an uncaught error,
-// or the engine exiting. Needs Xvfb, xdotool, pactl (PulseAudio or PipeWire)
-// with OPENBOR_STREAM=1, and a local engine build. Not used by the server.
+// or the engine exiting. Needs Xvfb, xdotool, pactl and, with OPENBOR_STREAM=1,
+// pipewire, wireplumber and pipewire-pulse, and a local engine build. Not used by the server.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +31,8 @@ import { InputState, parsePlayerInput, type PlayerInput, type PlayerSlot } from 
 import { SeatInputLimiter } from './limit';
 import { withBindings } from './config';
 import { captureForSpike } from './stream';
-import { NullSink } from './audio';
+import { NullSink, makePactlRun } from './audio';
+import { PrivateAudioServer, audioModeFromEnv } from './audio-server';
 import { livekitEnabled, publishConfigFromEnv, type PublishConfig } from './publish';
 import { GamePublisher } from './publisher';
 import { Session, childStoppable, type ChildLike } from './session';
@@ -52,6 +54,11 @@ if (livekitEnabled()) {
     process.exit(1);
   }
   publishing = published;
+}
+const audioMode = audioModeFromEnv();
+if (streaming && audioMode !== 'private' && audioMode !== 'shared') {
+  console.log(audioMode);
+  process.exit(1);
 }
 // Give Xvfb a moment to open the display before the engine starts.
 const ENGINE_DELAY_MS = 1000;
@@ -135,24 +142,44 @@ async function main(): Promise<void> {
     return;
   }
 
-  // The audio sink first: the engine plays into it and the capture reads it.
-  // If it can't be made, audio capture is refused (no default-input fallback).
+  // The audio first: the engine plays into the sink and the capture reads it.
+  // By default the sink lives on a sound server of the runner's own, which has
+  // no real output, so nothing the engine plays can reach one. If that server
+  // or the sink can't be made, audio capture is refused: the engine stays silent
+  // (never on the host's default output) and no capture starts.
   let sink: NullSink | null = null;
+  let pulseServer: string | undefined;
   if (streaming) {
-    const created = session.add(new NullSink(cfg.display));
     try {
-      await created.load();
-      sink = created;
+      if (audioMode === 'private') {
+        const server = session.add(
+          new PrivateAudioServer({
+            onFail: (reason) => {
+              if (!session.isStopping) fail(`${reason} Stopping.`);
+            },
+          }),
+        );
+        await server.start();
+        pulseServer = server.pulseServer;
+      }
+      const created = session.add(new NullSink(cfg.display, process.pid, makePactlRun(pulseServer), pulseServer));
+      try {
+        await created.load();
+        // In the runner's own server the sink is the default, so the engine's
+        // stream starts on it. On the host's server it must not be made default.
+        if (pulseServer) await created.makeDefault();
+        sink = created;
+      } finally {
+        // A stop that began while the sink was loading missed it: remove it now.
+        if (session.isStopping) created.stopNow();
+      }
     } catch (err) {
       console.error(
         `Audio capture refused: no audio sink (${(err as Error).message}). The engine stays silent and no capture starts.`,
       );
+      pulseServer = undefined;
     }
-    // A stop that began while the sink was loading missed it: remove it now.
-    if (session.isStopping) {
-      created.stopNow();
-      return;
-    }
+    if (session.isStopping) return;
   }
 
   const xvfb = startChild('Xvfb', xvfbCommand(cfg), (err) => fail(`Xvfb could not start: ${err.message}.`));
@@ -181,7 +208,7 @@ async function main(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ENGINE_DELAY_MS));
   if (session.isStopping) return;
 
-  const engine = startChild('OpenBOR', engineCommand(cfg, sink?.name), (err) =>
+  const engine = startChild('OpenBOR', engineCommand(cfg, sink?.name, pulseServer), (err) =>
     fail(`OpenBOR could not start: ${err.message}.`),
   );
   engine.on('exit', (code, signal) => {
@@ -190,9 +217,10 @@ async function main(): Promise<void> {
     stopThen(code ?? 1);
   });
 
-  // SDL plays to the host's default sink and ignores PULSE_SINK, so keep the
-  // engine's audio on this runner's sink until the sink is removed.
-  if (sink && engine.pid !== undefined) {
+  // On the host's sound server SDL plays to the default sink and ignores
+  // PULSE_SINK, so keep the engine's audio on this runner's sink until the sink
+  // is removed. (Not needed on the runner's own server: nothing else is there.)
+  if (sink && !pulseServer && engine.pid !== undefined) {
     sink
       .routeProcess(
         engine.pid,
@@ -220,6 +248,7 @@ async function main(): Promise<void> {
         width: cfg.width,
         height: cfg.height,
         audioDevice: sink.monitor,
+        pulseServer,
         onInput: applyInput,
         onLeave: releaseSlot,
         onFail: (reason) => {
@@ -232,7 +261,7 @@ async function main(): Promise<void> {
       if (!session.isStopping) fail(`Could not send the game into the room: ${err.message}`);
     });
   } else if (streaming && sink) {
-    startChild('Capture', captureForSpike(cfg, sink.monitor), (err) =>
+    startChild('Capture', captureForSpike(cfg, sink.monitor, undefined, pulseServer), (err) =>
 
       console.error(`Capture could not start: ${err.message}. The engine keeps running without a stream.`),
     );
