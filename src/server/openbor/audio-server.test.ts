@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { spawn, type ChildProcess } from 'node:child_process';
 import {
   PrivateAudioServer,
   audioModeFromEnv,
+  ownerRecord,
   pulseServerFor,
+  removeStaleServers,
   serverEnv,
   unexpectedSinks,
   PRIVATE_UNSET,
@@ -128,7 +131,8 @@ test('start runs pipewire, then wireplumber without hardware, then pipewire-puls
       'network speaker discovery is off',
     );
     assert.equal(server.pulseServer, `unix:${server.dir}/run/pulse/native`);
-    assert.equal(fs.readFileSync(path.join(server.dir, 'pids'), 'utf8'), '1001\n1002\n1003\n', 'the pids are written down for a manual clean-up');
+    assert.equal(fs.readFileSync(path.join(server.dir, 'pids'), 'utf8'), '1001\n1002\n1003\n', 'the pids are written down for the next runner');
+    assert.equal(fs.readFileSync(path.join(server.dir, 'owner'), 'utf8'), ownerRecord(process.pid));
     await server.stop();
     assert.equal(fs.existsSync(server.dir), false, 'the folder is removed');
     assert.deepEqual(spawned.started.map((s) => s.kills), [['SIGTERM'], ['SIGTERM'], ['SIGTERM']]);
@@ -230,6 +234,84 @@ test('stopNow kills every part and removes the folder without waiting', async ()
     assert.deepEqual(spawned.started.map((s) => s.kills), [['SIGKILL'], ['SIGKILL'], ['SIGKILL']]);
     assert.equal(fs.existsSync(server.dir), false);
   } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+// Real processes standing in for a runner and its sound server.
+async function fakeRunner(base: string, name: string, started: ChildProcess[]) {
+  const dir = path.join(base, name);
+  fs.mkdirSync(path.join(dir, 'run'), { recursive: true });
+  const sleep = async (env: NodeJS.ProcessEnv) => {
+    const child = spawn('sleep', ['60'], { env: { PATH: process.env.PATH, ...env }, stdio: 'ignore' });
+    started.push(child);
+    await once(child, 'spawn');
+    return child;
+  };
+  const runner = await sleep({});
+  const part = await sleep({ PIPEWIRE_RUNTIME_DIR: path.join(dir, 'run') });
+  fs.writeFileSync(path.join(dir, 'owner'), ownerRecord(runner.pid as number));
+  fs.writeFileSync(path.join(dir, 'pids'), `${part.pid}\n`);
+  return { dir, runner, part };
+}
+
+async function kill(child: ChildProcess) {
+  const exit = once(child, 'exit');
+  child.kill('SIGKILL');
+  await exit;
+}
+
+test('a new runner clears up after a killed one and leaves a live one alone', async () => {
+  const base = tmpBase();
+  const started: ChildProcess[] = [];
+  try {
+    const killed = await fakeRunner(base, 'phaud-AAAAAA', started);
+    const live = await fakeRunner(base, 'phaud-BBBBBB', started);
+    // A pid that was reused by something else of the user's must not be killed.
+    const bystander = spawn('sleep', ['60'], { stdio: 'ignore' });
+    started.push(bystander);
+    await once(bystander, 'spawn');
+    fs.appendFileSync(path.join(killed.dir, 'pids'), `${bystander.pid}\n`);
+    await kill(killed.runner);
+
+    const partGone = once(killed.part, 'exit');
+    let server!: PrivateAudioServer;
+    const spawned = fakeSpawn({ onSpawn: (f) => f === 'pipewire' && fs.writeFileSync(path.join(server.dir, 'run', 'pipewire-0'), '') });
+    server = makeServer(base, spawned, fakePactl('43\tauto_null\tPipeWire\n'));
+    await server.start();
+    await partGone;
+    assert.equal(fs.existsSync(killed.dir), false, 'the killed runner\'s folder is removed');
+    assert.ok(fs.existsSync(live.dir) && fs.existsSync(server.dir), 'live runners keep their folders');
+    assert.equal(live.part.exitCode ?? live.part.signalCode, null, 'the live runner keeps its server');
+    assert.equal(bystander.exitCode ?? bystander.signalCode, null, 'a reused pid is not killed');
+    await server.stop();
+    assert.ok(fs.existsSync(live.dir), 'stopping removes only its own folder');
+  } finally {
+    for (const child of started) child.kill('SIGKILL');
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a folder whose runner can\'t be judged is left alone', async () => {
+  const base = tmpBase();
+  const started: ChildProcess[] = [];
+  try {
+    const { dir, runner } = await fakeRunner(base, 'phaud-CCCCCC', started);
+    const owner = path.join(dir, 'owner');
+    const record = ownerRecord(runner.pid as number);
+    await kill(runner);
+    for (const text of ['', record.trimEnd(), '123 null pid:[1]\n', record.replace(/pid:\[\d+\]/, 'pid:[1]')]) {
+      fs.writeFileSync(owner, text);
+      assert.deepEqual(removeStaleServers(base), [], `owner ${JSON.stringify(text)}`);
+    }
+    fs.rmSync(owner);
+    assert.deepEqual(removeStaleServers(base), [], 'no owner file');
+    // The same process id with another start time is a different process.
+    fs.writeFileSync(owner, ownerRecord(process.pid).replace(/^(\d+) \d+/, '$1 1'));
+    assert.deepEqual(removeStaleServers(base), [dir]);
+    assert.deepEqual(removeStaleServers(path.join(base, 'missing')), []);
+  } finally {
+    for (const child of started) child.kill('SIGKILL');
     fs.rmSync(base, { recursive: true, force: true });
   }
 });

@@ -78,6 +78,87 @@ export function pulseServerFor(dir: string): string {
   return `unix:${path.join(dir, 'run', 'pulse', 'native')}`;
 }
 
+// A runner killed with SIGKILL leaves its folder and its three processes behind.
+// The next runner clears them up, so it has to tell a dead runner's folder from
+// a live one's. Each folder's `owner` file names its runner: process id, start
+// time (ids are reused) and process namespace (another container's ids mean
+// nothing here).
+
+/** When a process started (clock ticks since boot), or null if it is not running. */
+function startTime(pid: number): string | null {
+  try {
+    // Fields after the name, which is in brackets and may hold spaces: state is the first, start time the 20th.
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return fields[0] === 'Z' || fields[0] === 'X' ? null : (fields[19] ?? null);
+  } catch {
+    return null;
+  }
+}
+
+function pidNamespace(): string | null {
+  try {
+    return fs.readlinkSync('/proc/self/ns/pid');
+  } catch {
+    return null;
+  }
+}
+
+/** The text of the `owner` file for a runner with this process id. */
+export function ownerRecord(pid: number): string {
+  return `${pid} ${startTime(pid)} ${pidNamespace()}\n`;
+}
+
+// True only when the record is complete, from this namespace, and its runner is gone.
+function ownerIsDead(record: string): boolean {
+  const match = /^([1-9]\d*) (\d+) (pid:\[\d+\])\n$/.exec(record);
+  if (!match || match[3] !== pidNamespace()) return false;
+  return startTime(Number(match[1])) !== match[2];
+}
+
+// Whether a process was started by the server in this folder. The process's own
+// environment says so; a process id alone could by now be anything of the user's.
+function belongsTo(dir: string, pid: number): boolean {
+  try {
+    return fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`PIPEWIRE_RUNTIME_DIR=${path.join(dir, 'run')}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ends the servers that killed runners left in baseDir and removes their
+ * folders. A folder is left alone if its runner is alive, if it has no readable
+ * `owner` file, or if it is another user's. Returns the folders removed.
+ */
+export function removeStaleServers(baseDir = '/tmp'): string[] {
+  const removed: string[] = [];
+  let names: string[];
+  try {
+    names = fs.readdirSync(baseDir).filter((name) => /^phaud-[A-Za-z0-9]{6}$/.test(name));
+  } catch {
+    return removed;
+  }
+  for (const name of names) {
+    const dir = path.join(baseDir, name);
+    try {
+      const stat = fs.lstatSync(dir);
+      if (!stat.isDirectory() || stat.uid !== process.getuid?.()) continue;
+      if (!ownerIsDead(fs.readFileSync(path.join(dir, 'owner'), 'utf8'))) continue;
+      const pidsFile = path.join(dir, 'pids');
+      const pids = fs.existsSync(pidsFile) ? fs.readFileSync(pidsFile, 'utf8').split('\n') : [];
+      for (const pid of pids.filter((line) => /^[1-9]\d*$/.test(line)).map(Number)) {
+        if (belongsTo(dir, pid)) process.kill(pid, 'SIGKILL');
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+      removed.push(dir);
+    } catch {
+      // Not readable, or another runner is clearing it up: leave it.
+    }
+  }
+  return removed;
+}
+
 // The sinks a runner's own server must not have: anything but the placeholder
 // (and the runner's own null sink). A real output here means the server is not
 // as private as it should be.
@@ -132,6 +213,7 @@ export class PrivateAudioServer implements Stoppable {
     this.pactlFor = options.pactlFor ?? makePactlRun;
     this.readyTimeoutMs = options.readyTimeoutMs ?? READY_TIMEOUT_MS;
     this.dir = fs.mkdtempSync(path.join(options.baseDir ?? '/tmp', 'phaud-'));
+    fs.writeFileSync(path.join(this.dir, 'owner'), ownerRecord(process.pid));
     this.pulseServer = pulseServerFor(this.dir);
   }
 
@@ -141,6 +223,7 @@ export class PrivateAudioServer implements Stoppable {
   }
 
   async start(): Promise<void> {
+    removeStaleServers(this.options.baseDir);
     try {
       await this.startParts();
     } catch (err) {
@@ -191,7 +274,7 @@ export class PrivateAudioServer implements Stoppable {
     const child = this.spawnChildFn(file, args, { env, log: this.logFd as number });
     const part = { name, child, stoppable: childStoppable(name, child) };
     this.parts.push(part);
-    // So that a runner killed with SIGKILL, which cannot clean up, can be cleaned up by hand.
+    // So that the next runner can end them if this one is killed with SIGKILL (removeStaleServers).
     if (child.pid !== undefined) fs.appendFileSync(path.join(this.dir, 'pids'), `${child.pid}\n`);
     child.on('error', (err: Error) => this.partEnded(name, `could not start: ${err.message}; it needs pipewire, wireplumber and pipewire-pulse installed`));
     child.on('exit', (code: number | null, signal: NodeJS.Signals | null) =>

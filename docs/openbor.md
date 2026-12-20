@@ -258,8 +258,10 @@ GStreamer plugins listed below.
   output. It needs `pipewire`, `wireplumber` and `pipewire-pulse` installed (a
   host that only has PulseAudio can use `OPENBOR_AUDIO_SERVER=shared`).
   A runner killed with SIGKILL cannot clean up: its three processes keep running
-  and `/tmp/phaud-*` stays. The folder's `pids` file lists them:
-  `kill $(cat /tmp/phaud-*/pids); rm -rf /tmp/phaud-*`.
+  and its folder stays until the next runner starts. That one ends the processes
+  and removes the folder, but only when the runner named in the folder's `owner`
+  file is gone, so runners still going keep their sound. Don't clear
+  `/tmp/phaud-*` by hand: that would also take down live runners.
 - **`OPENBOR_AUDIO_SERVER=shared`** is the older way, for a host with no real
   outputs (or where the host's server is the one wanted): the runner's sink is
   loaded on the host's server, and the engine's stream is moved onto it. A
