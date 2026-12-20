@@ -76,6 +76,37 @@ export function gamePermission() {
 /** LiveKit identities of game runners start with this, followed by the runner's display number. */
 export const GAME_PREFIX = 'openbor:';
 
+/** Which OpenBOR runner each room has (#7, #174): room sync keeps only that
+ *  runner at the room's table and removes any other `openbor:` participant.
+ *  The server doesn't start runners yet; when it does, it calls set() and
+ *  clear() and then MediaSync.changed(room). Until then a hand-started runner
+ *  is listed on the server in OPENBOR_KNOWN_RUNNERS ("CODE=97,CODE2=98", the
+ *  runner's display number); with it unset, no room has a runner. */
+export class GameRunners {
+  private readonly byRoom = new Map<string, string>();
+
+  static fromEnv(env: NodeJS.ProcessEnv = process.env): GameRunners {
+    const runners = new GameRunners();
+    for (const part of (env.OPENBOR_KNOWN_RUNNERS ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      const match = /^([A-Za-z0-9_-]{1,32})=([A-Za-z0-9_-]{1,32})$/.exec(part);
+      if (!match) throw new Error(`OPENBOR_KNOWN_RUNNERS: "${part}" isn't CODE=runner (letters, digits, _ or -).`);
+      if (runners.get(match[1])) throw new Error(`OPENBOR_KNOWN_RUNNERS: room ${match[1]} is given twice.`);
+      runners.set(match[1], match[2]);
+    }
+    return runners;
+  }
+
+  set(code: string, runner: string): void { this.byRoom.set(code, runner); }
+  clear(code: string): void { this.byRoom.delete(code); }
+  get(code: string): string | null { return this.byRoom.get(code) ?? null; }
+  /** Is this LiveKit identity the runner of this room? */
+  isRunner(code: string, identity: string): boolean {
+    const runner = this.byRoom.get(code);
+    return runner !== undefined && identity === GAME_PREFIX + runner;
+  }
+  get size(): number { return this.byRoom.size; }
+}
+
 /** A LiveKit token for an OpenBOR runner in a room's table channel. */
 export async function gameToken(cfg: MediaConfig, p: { code: string; runner: string; ttl?: string }): Promise<string> {
   if (!/^[A-Za-z0-9_-]{1,32}$/.test(p.runner)) throw new Error('The runner id must be 1-32 letters, digits, _ or -.');
@@ -131,7 +162,7 @@ export class MediaSync {
   private generations = new Map<string, string | null>();
   private teamChannels = new Map<string, Set<`team-${number}`>>();
 
-  constructor(cfg: MediaConfig) {
+  constructor(cfg: MediaConfig, private readonly runners: GameRunners = new GameRunners()) {
     this.client = new RoomServiceClient(cfg.url, cfg.apiKey, cfg.apiSecret);
   }
 
@@ -139,6 +170,7 @@ export class MediaSync {
     const code = room.rec.code;
     const sig = JSON.stringify([
       room.rec.game.status, room.rec.seats, room.rec.settings, room.rec.tableCamera?.id ?? null, room.voiceGeneration(),
+      this.runners.get(code),
     ]);
     if (this.last.get(code) === sig) return;
     this.last.set(code, sig);
@@ -172,9 +204,10 @@ export class MediaSync {
           continue;
         }
         // An OpenBOR runner belongs at the table and has no seat or voice
-        // rights of its own: keep it there, remove it anywhere else.
+        // rights of its own: keep the room's own runner there, and remove any
+        // other runner, and every runner anywhere else.
         if (p.identity.startsWith(GAME_PREFIX)) {
-          if (channel !== 'table') {
+          if (channel !== 'table' || !this.runners.isRunner(code, p.identity)) {
             await this.client.removeParticipant(name, p.identity).catch((err) => console.error(`[media] couldn’t remove ${p.identity} from ${name}:`, (err as Error).message));
           }
           continue;

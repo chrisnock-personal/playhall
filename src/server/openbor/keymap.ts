@@ -83,6 +83,13 @@ export class InputState {
   constructor(private readonly keymap: Record<PlayerSlot, Record<Button, string>> = DEFAULT_KEYMAP) {}
 
   apply(input: PlayerInput): KeyChange[] {
+    const changes = this.preview(input);
+    this.held.set(input.slot, new Set(input.buttons));
+    return changes;
+  }
+
+  // The key changes apply() would return, without making them.
+  preview(input: PlayerInput): KeyChange[] {
     const before = this.held.get(input.slot) ?? new Set<Button>();
     const after = new Set(input.buttons);
     const changes: KeyChange[] = [];
@@ -92,7 +99,6 @@ export class InputState {
       if (wasDown === isDown) continue;
       changes.push({ key: this.keymap[input.slot][button], down: isDown });
     }
-    this.held.set(input.slot, after);
     return changes;
   }
 

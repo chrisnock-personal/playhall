@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import { MediaSync, mediaConfigFromEnv } from './media';
+import { GameRunners, MediaSync, mediaConfigFromEnv } from './media';
 import { certFiles, describeCert, ensureCert, replaceCert } from './tls';
 import { loadConfig } from './config';
 import { createPool, migrate } from './db';
@@ -47,7 +47,9 @@ async function main(): Promise<void> {
   const media = mediaConfigFromEnv();
   console.log(`[playhall] voice and video: ${media ? `LiveKit at ${media.url}` : 'off (LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET not set)'}`);
   const sockets = new RoomSockets(auth, () => rooms, media);
-  const mediaSync = media ? new MediaSync(media) : null;
+  const runners = GameRunners.fromEnv();
+  if (media && runners.size) console.log(`[playhall] OpenBOR runners kept at their room's table: ${process.env.OPENBOR_KNOWN_RUNNERS}`);
+  const mediaSync = media ? new MediaSync(media, runners) : null;
   // A password change signs out every session (#146), open sockets included.
   auth.onSessionsRevoked = (userId) => sockets.closeUser(userId, 'Your password was changed: sign in again', 4402);
   rooms = new RoomManager(db, (room) => { sockets.changed(room); mediaSync?.changed(room); }, (room, userId, reason) => sockets.kick(room, userId, reason));

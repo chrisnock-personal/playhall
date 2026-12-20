@@ -28,6 +28,7 @@ import {
   type SpikeConfig,
 } from './spike';
 import { InputState, parsePlayerInput, type PlayerInput, type PlayerSlot } from './keymap';
+import { SeatInputLimiter } from './limit';
 import { withBindings } from './config';
 import { captureForSpike } from './stream';
 import { NullSink, makePactlRun } from './audio';
@@ -84,23 +85,28 @@ function sendKeyAsync(command: Command): Promise<void> {
   });
 }
 
-const state = new InputState();
+// Each key change is one xdotool process, so each seat has a budget of key
+// changes (limit.ts): a client sending changes as fast as it can is slowed
+// down, and its latest buttons still arrive.
+const limiter = new SeatInputLimiter(new InputState(), (changes) => {
+  for (const change of changes) void sendKeyAsync(keyCommand(cfg.display, change.key, change.down));
+});
 
 // Releases every held key first, so the key releases still have a display to reach.
 async function releaseKeys(): Promise<void> {
-  const releases = ([1, 2, 3, 4] as const).flatMap((slot) => state.releaseAll(slot));
+  limiter.cancelAll();
+  const releases = ([1, 2, 3, 4] as const).flatMap((slot) => limiter.release(slot));
+  if (limiter.delayed) console.error(`Input: ${limiter.delayed} button update(s) waited for their seat's key budget.`);
   await Promise.all(releases.map((change) => sendKeyAsync(keyCommand(cfg.display, change.key, false))));
 }
 
 // Both inputs (stdin and the room) end up here.
 function applyInput(input: PlayerInput): void {
-  for (const change of state.apply(input)) {
-    void sendKeyAsync(keyCommand(cfg.display, change.key, change.down));
-  }
+  limiter.push(input);
 }
 
 function releaseSlot(slot: PlayerSlot): void {
-  for (const change of state.releaseAll(slot)) void sendKeyAsync(keyCommand(cfg.display, change.key, false));
+  for (const change of limiter.release(slot)) void sendKeyAsync(keyCommand(cfg.display, change.key, false));
 }
 
 const session = new Session({ log: (line) => console.error(line), beforeStop: releaseKeys });

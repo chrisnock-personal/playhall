@@ -144,9 +144,13 @@ Code for the spike, behind `PLAYHALL_OPENBOR_SPIKE=1`, not wired into the server
   the runner joins the room's table channel and sends the game's picture and
   sound there; seated players' buttons come back as LiveKit data. See
   "Publishing into a room".
+- `src/server/openbor/limit.ts`: the per-seat budget for key changes (see
+  "Publishing into a room").
 - `npm run openbor:spike`: writes the bindings, starts Xvfb and `OPENBOR_BIN`
   (a local build, not in the repo), then reads `{"slot":1,"buttons":["attack"]}`
   lines on stdin and presses the keys on the virtual display.
+- `scripts/openbor-delay/`: the four-player delay test (see "Through a LiveKit
+  room, four players").
 
 ### Confirmed on a real build
 
@@ -324,8 +328,13 @@ a Playhall room's table channel instead of the RTP ports:
 - **Who it is:** a LiveKit participant `openbor:<N>` (N is the display number)
   named "The game", in `<ROOM>:table`. Its token lets it send only a screen
   share and screen-share sound; it can't listen, watch, or send data or a
-  camera. The server's room sync keeps it at the table and removes it from any
-  other channel. Like the table camera, it isn't in the people list.
+  camera. Like the table camera, it isn't in the people list.
+- **Which runner may stay:** the server's room sync keeps `openbor:<N>` at the
+  table only if N is the runner listed for that room in the server's
+  `OPENBOR_KNOWN_RUNNERS` (`CODE=97,CODE2=98`). Any other `openbor:` participant,
+  at the table or in another channel, is removed. Until the server starts
+  runners itself, list each one there by hand; removing a runner when its game
+  ends comes with that step.
 - **Picture:** GStreamer reads the virtual screen as raw I420 frames on a pipe;
   the publisher sends them as a VP8 screen share, 640x480, up to 60 fps,
   2.5 Mbps at most. A slow moment drops old frames instead of adding delay.
@@ -335,9 +344,16 @@ a Playhall room's table channel instead of the RTP ports:
   data on the topic `openbor-input`. The slot comes from who sent it
   (`OPENBOR_SEATS`), never from the message; anyone else, other topics,
   messages over 256 bytes and unknown buttons are ignored. A player leaving
-  the room lets go of their keys. Playhall's own tokens still can't send
+  the room lets go of their keys.
+- **Key-change budget:** each key change starts one xdotool process, so each
+  seat may make 60 key changes a second, with bursts of up to 16 (a held
+  button sent again costs nothing). An update over budget waits, and a newer
+  one from the same seat replaces it, so a flood ends on the latest buttons and
+  one seat flooding never slows the others. Letting go of keys (leaving, the
+  runner stopping) is never held back. Playhall's own tokens still can't send
   data, so for now only a test page can press buttons; the in-room controls
-  are a later step.
+  are a later step. When they come, grant data only to seated players in the
+  table channel, and only while the room has a runner.
 - **In the room:** while the game's picture is there, it covers the stage for
   people in the table's voice, whole frame and sharp pixels.
 
@@ -347,6 +363,7 @@ a Playhall room's table channel instead of the RTP ports:
 | `OPENBOR_ROOM` | The Playhall room code |
 | `OPENBOR_SEATS` | Who plays which slot: `1=<user id>,2=<user id>` (up to 4) |
 | `OPENBOR_FPS` | Frames per second, 1-60 (default 60) |
+| `OPENBOR_KNOWN_RUNNERS` | On the Playhall server: each room's runner display, `CODE=97,CODE2=98` |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as the Playhall server's |
 
 `@livekit/rtc-node` is a development dependency for now: the runner is not
@@ -389,6 +406,9 @@ turn; all 80 worked, none timed out.
 | P4 | 123 ms | 140 ms | 109 ms | 158 ms |
 | All 80 | 118 ms | 153 ms | 73 ms | 161 ms |
 
+Over all 80, that is within the 60-120 ms guess for the median, above it at
+p95.
+
 The frame reached the browser (its receive time, before decoding and showing)
 about 20 ms earlier: median 96 ms, p95 126 ms over all 80.
 
@@ -398,7 +418,7 @@ capture at 60 fps, VP8 encoding, LiveKit to the browser, its jitter buffer
 and decoding. Everything ran on one laptop, so there is no network in it; on
 a LAN add a few ms each way. The spread between players is not explained (each
 slot's keys are the same kind of work); P2 and P4 were both slower than P1
-and P3 in 13 of the 20 rounds. That is within the 60-120 ms guess for the median, above it at p95.
+and P3 in 13 of the 20 rounds.
 
 CPU while the four pages watched (100 = one core): engine 188%, Xvfb 10%,
 raw capture 15%, runner (Node, VP8 and Opus encoding, data) 90%, LiveKit 40%,
@@ -409,8 +429,28 @@ the unthrottled engine.
 Sound: a test tone played into the runner's sink reached a player in the
 room (level 0.35 against 0.00 before it).
 
+These numbers were taken before the key-change budget above; at normal play it
+lets every change straight through.
+
+To run it again: `scripts/openbor-delay/measure.mts` drives four muted headless
+Chromium pages (`page.ts`), and its header has the full command. Start a runner
+in a room (here `TEST7`) with
+`OPENBOR_SEATS=1=tester-1,2=tester-2,3=tester-3,4=tester-4`, then run
+`OPENBOR_ROOM=TEST7 OPENBOR_DISPLAY=:97 npx tsx scripts/openbor-delay/measure.mts`
+with the same `LIVEKIT_*` settings. The script makes its own player tokens
+for `tester-1`..`tester-4`, signed with the LiveKit key and secret, because
+they need `canPublishData`, which Playhall's own tokens don't grant yet. If a
+Playhall server shares that LiveKit, add `TEST7=97` to its
+`OPENBOR_KNOWN_RUNNERS`. It prints the table's numbers as JSON (`TRIALS`
+tries per player, default 20; `RESULTS=<file>` also saves every try). It needs
+xdotool, to close the log viewer on the runner's display.
+
 Still to do: a persistent key injector (instead of one xdotool per change) to
 take the ~16 ms out, and a frame cap for the engine.
+
+The room screenshot (`docs/screenshots/openbor-room.png`) is the engine's own
+start menu with no game loaded ("No Mods In Paks Folder!"), in a demo room;
+it shows the picture reaching the room, not a playable game.
 
 Not done yet: the podman runner, starting a runner from the server, in-room
 controls (and the data permission they need), the admin OpenBOR page, mod
