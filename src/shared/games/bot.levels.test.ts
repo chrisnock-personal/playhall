@@ -68,3 +68,14 @@ test('a strong Chinese Checkers bot ignores the random tie-break', () => {
   const gentle = chineseCheckersBot(view, 'amber', () => 0, undefined, 'gentle') as { from: string; to: string };
   assert.ok(view.options[gentle.from].includes(gentle.to), 'the gentle move is on the board');
 });
+
+test('a gentle Landgrab bot never slips into buying what it can’t afford', () => {
+  const game = GAMES.landgrab;
+  const created = game.create(game.defaultConfig, 0, { seats: ['amber', 'teal'], random: seeded(3) }) as object;
+  const buying = (cash: number) => ({ ...created, turn: 'amber', phase: 'buy', pendingSpace: 1, cash: { amber: cash, teal: 1500 } });
+  // random() = 0 always slips.
+  const move = (cash: number) => BOTS.landgrab(game.view(buying(cash), 0, 'amber'), 'amber', () => 0, undefined, 'gentle');
+  assert.deepEqual(move(0), { type: 'decline-buy' });
+  assert.deepEqual(move(1500), { type: 'decline-buy' }, 'it slips by declining a good buy');
+  assert.deepEqual(move(100), { type: 'buy' }, 'and by buying when it should keep its reserve');
+});

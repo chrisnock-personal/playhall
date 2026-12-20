@@ -100,9 +100,9 @@ function unmortgageCandidates(v: LandgrabView, seat: SeatId): number[] {
   }).sort((a, b) => spacePrice(b) - spacePrice(a) || a.id - b.id).map((s) => s.id);
 }
 
-function tradeOffer(v: LandgrabView, seat: SeatId, level: BotLevel): unknown | null {
+function tradeOffer(v: LandgrabView, seat: SeatId, random: () => number, level: BotLevel): unknown | null {
   if (v.trade) return null;
-  if (level === 'gentle' && Math.random() < 0.5) return null;
+  if (level === 'gentle' && random() < 0.5) return null;
   // Simple, deterministic-ish by scan: try to complete a monopoly by offering cash/property to a player holding the missing deed.
   for (const sp of v.board) {
     if (sp.kind !== 'district' || !sp.group) continue;
@@ -178,7 +178,9 @@ export function landgrabBot(view: unknown, seat: SeatId, random: () => number, _
 
   if (v.phase === 'buy' && v.pendingSpace != null) {
     const buy = wantToBuy(v, seat, v.pendingSpace, level);
-    if (level === 'gentle' && slip(level, random, 0.2)) return { type: buy ? 'decline-buy' : 'buy' };
+    // A slip is a poor choice, not an illegal one: it can't buy what it can't pay for.
+    const affordable = (v.cash[seat] ?? 0) >= spacePrice(v.board[v.pendingSpace]);
+    if (level === 'gentle' && affordable && slip(level, random, 0.2)) return { type: buy ? 'decline-buy' : 'buy' };
     return { type: buy ? 'buy' : 'decline-buy' };
   }
 
@@ -199,7 +201,7 @@ export function landgrabBot(view: unknown, seat: SeatId, random: () => number, _
   if (bc.length && (v.cash[seat] ?? 0) - houseCost(v.board[bc[0]]) >= (level === 'strong' ? 60 : 120)) {
     if (!(level === 'gentle' && slip(level, random, 0.3))) return { type: 'build', space: bc[0] };
   }
-  const offer = tradeOffer(v, seat, level);
+  const offer = tradeOffer(v, seat, random, level);
   if (offer && !v.trade && random() < (level === 'strong' ? 0.35 : 0.2)) return offer;
   if (v.rolled && v.doubles === 0) return { type: 'end-turn' };
   if (!v.rolled) return { type: 'roll' };
