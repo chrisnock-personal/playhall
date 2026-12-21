@@ -1,7 +1,7 @@
 // Test and screenshot browsers must never play sound on the machine running
 // them: a room's beep, a game sound or a remote player's voice would come out
 // of the host's real speakers. So every test and script starts its browser
-// with launchMuted() below, and no other file may import Playwright or start a
+// with launchMuted() or launchMutedProfile() below, and no other file may import Playwright or start a
 // browser itself (src/server/testBrowsersMuted.test.ts checks every file).
 // Muting only silences output: fake microphones and cameras, audio levels in
 // WebRTC stats and Web Audio analysers keep working.
@@ -71,9 +71,17 @@ export function mutedLaunchOptions(engine, options = {}, env = process.env, modu
   throw new Error(`Unknown browser ${engine}: use ${ENGINES.join(', ')}`);
 }
 
-/** Starts a muted browser: the only browser launch in tests/ and scripts/. */
+/** Starts a muted browser. With launchMutedProfile(), the only browser launches in tests/ and scripts/. */
 export async function launchMuted(engine, options = {}) {
   const launchOptions = mutedLaunchOptions(engine, options);
   const playwright = await import('playwright');
   return playwright[engine].launch(launchOptions);
+}
+
+/** Starts a muted browser on a profile folder, which keeps what a real browser
+ *  keeps when it's closed and opened again. Returns its context. */
+export async function launchMutedProfile(engine, dir, options = {}) {
+  const launchOptions = mutedLaunchOptions(engine, options);
+  const playwright = await import('playwright');
+  return playwright[engine].launchPersistentContext(dir, launchOptions);
 }

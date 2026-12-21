@@ -10,3 +10,4 @@ export declare function mutedLaunchOptions(
   modules?: () => string,
 ): Record<string, any>;
 export declare function launchMuted(engine: string, options?: Record<string, unknown>): Promise<unknown>;
+export declare function launchMutedProfile(engine: string, dir: string, options?: Record<string, unknown>): Promise<unknown>;

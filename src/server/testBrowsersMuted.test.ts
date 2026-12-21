@@ -1,5 +1,6 @@
 // Test and screenshot browsers must not play sound on the host machine
-// (tests/mute.mjs). Every browser starts through launchMuted() there. This
+// (tests/mute.mjs). Every browser starts through launchMuted() or
+// launchMutedProfile() there. This
 // checks the mute it applies, then reads every script in the repo and fails
 // if any other file imports Playwright or starts a browser, without starting
 // a browser or playing anything.
@@ -8,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { MUTE_CHROMIUM_ARGS, MUTE_FIREFOX_PREFS, isNullSink, launchMuted, mutedLaunchOptions } from '../../tests/mute.mjs';
+import { MUTE_CHROMIUM_ARGS, MUTE_FIREFOX_PREFS, isNullSink, launchMuted, launchMutedProfile, mutedLaunchOptions } from '../../tests/mute.mjs';
 
 const root = join(import.meta.dirname, '..', '..');
 const LAUNCHER = join('tests', 'mute.mjs');
@@ -78,6 +79,9 @@ test('Playwright really passes the mute flag to Chromium, whatever is in ignoreD
       await assert.rejects(launchMuted('chromium', { executablePath, ignoreDefaultArgs }));
       const args = readFileSync(argv, 'utf8').split('\n');
       assert.ok(args.includes('--mute-audio'), `not muted with ignoreDefaultArgs: ${JSON.stringify(ignoreDefaultArgs)}`);
+      rmSync(argv, { force: true });
+      await assert.rejects(launchMutedProfile('chromium', join(dir, 'profile'), { executablePath, ignoreDefaultArgs }));
+      assert.ok(readFileSync(argv, 'utf8').split('\n').includes('--mute-audio'), `profile not muted with ignoreDefaultArgs: ${JSON.stringify(ignoreDefaultArgs)}`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -109,13 +113,15 @@ test('isNullSink matches the sink name exactly', () => {
   assert.ok(!isNullSink('', 'playhall_openbor_99'));
 });
 
-test('the launcher is the only browser launch, and it passes the muted options', () => {
+test('the launcher has the only browser launches, and they pass the muted options', () => {
   const source = readFileSync(join(root, LAUNCHER), 'utf8');
   const launches = source.match(/\.\s*launch\s*\(/g) ?? [];
   assert.equal(launches.length, 1, 'tests/mute.mjs should launch in one place only');
-  assert.match(source, /const launchOptions = mutedLaunchOptions\(engine, options\);/);
+  assert.equal((source.match(/\.\s*launchPersistentContext\s*\(/g) ?? []).length, 1, 'and on a profile in one place only');
+  assert.equal((source.match(/const launchOptions = mutedLaunchOptions\(engine, options\);/g) ?? []).length, 2);
+  assert.match(source, /return playwright\[engine\]\.launchPersistentContext\(dir, launchOptions\);/);
   assert.match(source, /return playwright\[engine\]\.launch\(launchOptions\);/);
-  for (const pattern of BROWSER_START.slice(1, 5)) assert.doesNotMatch(source, pattern);
+  for (const pattern of BROWSER_START.slice(2, 5)) assert.doesNotMatch(source, pattern);
 });
 
 test('no other file imports Playwright or starts a browser', () => {

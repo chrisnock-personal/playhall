@@ -3,7 +3,7 @@ import { TournamentsPage } from './pages/Tournaments';
 import { useCallback, useEffect, useState } from 'react';
 import { ChangePassword } from './ChangePassword';
 import { Settings } from './pages/Settings';
-import { loadSession, refreshSession, saveSession, type Session } from './api';
+import { loadSession, refreshSession, saveSession, updateStoredSession, type Session } from './api';
 import { SignIn } from './pages/SignIn';
 import { Lobby } from './pages/Lobby';
 import { RoomPage } from './room/RoomPage';
@@ -42,13 +42,11 @@ export function App() {
   const token = session?.token;
   useEffect(() => {
     if (!token) return;
-    void refreshSession(token, (user) => {
-      setSession((s) => {
-        if (!s || s.token !== token || JSON.stringify(s.user) === JSON.stringify(user)) return s;
-        const next = { ...s, user };
-        saveSession(next);
-        return next;
-      });
+    void refreshSession(token, (user, renewed) => {
+      // A renewed token is only stored, for the next load: the one in use still
+      // works, and swapping it here would reconnect an open room.
+      updateStoredSession(token, user, renewed);
+      setSession((s) => (!s || s.token !== token || JSON.stringify(s.user) === JSON.stringify(user) ? s : { ...s, user }));
     }, signOut);
   }, [token, signOut]);
 
@@ -79,7 +77,7 @@ export function App() {
   }
   if (hash.startsWith('#/leaderboard')) return <Leaderboard session={session} onSignOut={signOut} />;
   if (hash.startsWith('#/admin')) return <Admin session={session} onSignOut={signOut} />;
-  if (hash.startsWith('#/settings')) return <Settings session={session} onSignOut={signOut} />;
+  if (hash.startsWith('#/settings')) return <Settings session={session} onSignOut={signOut} onSession={signIn} />;
   const player = /^#\/players\/([0-9a-f-]{36})/.exec(hash)?.[1];
   if (player || hash.startsWith('#/stats')) {
     const id = player ?? session.user.id;

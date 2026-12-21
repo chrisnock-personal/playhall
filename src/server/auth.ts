@@ -18,6 +18,13 @@ declare global {
 
 const ACCOUNT_TTL = '30d';
 const GUEST_TTL = '7d';
+/** "Keep me logged in" ticked: this long since the last visit, because /me
+ *  renews the token (at most once a day). */
+const KEEP_TTL = '90d';
+const KEEP_RENEW_AFTER_S = 24 * 60 * 60;
+/** Not ticked: the browser forgets it when it closes, and it ends by itself
+ *  within a day in any case. */
+const SHORT_TTL = '1d';
 /** A table camera link works for a games night, unless the host stops it first. */
 const CAMERA_KEY_TTL = '12h';
 
@@ -120,11 +127,13 @@ export class Auth {
     if (on) this.admins.add(userId); else this.admins.delete(userId);
   }
 
-  sign(user: SessionUser): string {
+  /** `keep` is the "Keep me logged in" tick box; undefined for guests and for
+   *  clients that don't ask, which get the plain account lifetime. */
+  sign(user: SessionUser, keep?: boolean): string {
     const tv = this.tokenVersions.get(user.id);
-    return jwt.sign({ name: user.name, guest: user.guest, ...(tv ? { tv } : {}) }, this.secret, {
+    return jwt.sign({ name: user.name, guest: user.guest, ...(tv ? { tv } : {}), ...(user.guest || keep === undefined ? {} : { keep }) }, this.secret, {
       subject: user.id,
-      expiresIn: user.guest ? GUEST_TTL : ACCOUNT_TTL,
+      expiresIn: user.guest ? GUEST_TTL : keep === undefined ? ACCOUNT_TTL : keep ? KEEP_TTL : SHORT_TTL,
     });
   }
 
@@ -184,8 +193,7 @@ export class Auth {
   }
 
   requireUser = (req: Request, res: Response, next: NextFunction): void => {
-    const h = req.headers.authorization;
-    const user = this.verify(h?.startsWith('Bearer ') ? h.slice(7) : null);
+    const user = this.verify(bearer(req));
     if (!user) { res.status(401).json({ error: 'Sign in first' }); return; }
     // The default admin must choose a new password before anything else.
     if (user.mustChangePassword && !/^\/api\/auth\/(password|me)\b/.test(req.originalUrl)) {
@@ -223,7 +231,7 @@ export class Auth {
         // ADMIN_USERNAMES never makes a new account an admin (#63): only accounts
         // that already existed when the server started.
         const user = { id: rows[0].id, name, guest: false, admin: this.admins.has(rows[0].id) };
-        res.status(201).json({ token: this.sign(user), user });
+        res.status(201).json({ token: this.sign(user, keepChoice(req.body?.keep)), user });
       } catch (err) {
         if ((err as { code?: string }).code === '23505') { res.status(409).json({ error: 'That username is taken' }); return; }
         throw err;
@@ -246,7 +254,7 @@ export class Auth {
       if (why !== undefined) { res.status(403).json({ error: `This account is suspended${why ? `: ${why}` : ''}. Ask an admin.` }); return; }
       await this.db.query('UPDATE users SET last_seen_at = now() WHERE id = $1', [row.id]);
       const user = { id: row.id, name: row.display_name, guest: false, admin: this.admins.has(row.id), ...(this.mustChange.has(row.id) ? { mustChangePassword: true } : {}) };
-      res.json({ token: this.sign(user), user });
+      res.json({ token: this.sign(user, keepChoice(req.body?.keep)), user });
     });
 
     // Change your password (accounts). Required first for the default admin.
@@ -264,7 +272,7 @@ export class Auth {
       await this.revokeSessions(me.id, await bcrypt.hash(next, 11));
       this.mustChange.delete(me.id);
       const user = { id: me.id, name: me.name, guest: false, admin: this.admins.has(me.id) };
-      res.json({ token: this.sign(user), user });
+      res.json({ token: this.sign(user, sessionClaims(req).keep), user });
     });
 
     r.post('/guest', limiter, async (req, res) => {
@@ -277,8 +285,18 @@ export class Auth {
       res.status(201).json({ token: this.sign(user), user });
     });
 
-    r.get('/me', this.requireUser, (req, res) => {
-      res.json({ user: req.user, allowSignup: getPlatformSettings().signupsAllowed });
+    r.get('/me', this.requireUser, async (req, res) => {
+      const me = req.user!;
+      // "Keep me logged in": a fresh token once the old one is a day old, so
+      // it only runs out on someone who stops coming. Not for a deleted account.
+      const { keep, iat } = sessionClaims(req);
+      let token: string | undefined;
+      if (keep && Date.now() / 1000 - (iat ?? 0) > KEEP_RENEW_AFTER_S) {
+        const { rows } = await this.db.query(`SELECT 1 FROM users WHERE id = $1 AND kind = 'account'`, [me.id]);
+        // Checked again after the wait: the password may have changed meanwhile.
+        if (rows.length && this.verify(bearer(req))) token = this.sign(me, true);
+      }
+      res.json({ user: me, allowSignup: getPlatformSettings().signupsAllowed, ...(token ? { token } : {}) });
     });
 
     r.get('/options', (_req, res) => {
@@ -291,6 +309,20 @@ export class Auth {
 }
 
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 11);
+
+function bearer(req: Request): string | null {
+  const h = req.headers.authorization;
+  return h?.startsWith('Bearer ') ? h.slice(7) : null;
+}
+
+/** How the session was signed. Only after requireUser: it doesn't check the signature. */
+function sessionClaims(req: Request): { keep?: boolean; iat?: number } {
+  const p = jwt.decode(bearer(req) ?? '');
+  return p && typeof p === 'object' ? { keep: keepChoice(p.keep), iat: p.iat } : {};
+}
+
+/** The tick box as sent by the client; anything but true or false is "didn't say". */
+const keepChoice = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
 
 const fingerprint = (hash: string) => crypto.createHash('sha256').update(hash).digest('hex').slice(0, 16);
 

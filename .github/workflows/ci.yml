@@ -65,6 +65,9 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Browser test, Chromium
         run: node tests/browser.mjs http://localhost:8450 chromium
+      - name: Browser test, "Keep me logged in" (closes and reopens Chromium)
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        run: node tests/signin.mjs http://localhost:8450
       # Firefox and WebKit (Safari's engine) run even if an engine before them failed.
       - name: Browser test, Firefox
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}

@@ -180,6 +180,12 @@ and restart. Only accounts that exist when the server starts become admins this
 way, so nobody can claim a listed name by registering it first; the server's
 log says which listed names don't exist yet.
 
+**Staying signed in.** "Keep me logged in on this device" on the sign-in page
+keeps an account signed in after the browser closes, for 90 days since the last
+visit. Without it the sign-in ends when the browser closes, or after a day.
+(A browser set to reopen its last tabs may count as never closed.) Signing out
+or changing the password ends it either way. Guests stay for 7 days.
+
 **One server instance.** Session token versions (`tokenVersions`) are cached in
 memory and assume one server instance, like the suspended-account cache. Do not
 run multiple app instances: a password change on one would not revoke tokens
