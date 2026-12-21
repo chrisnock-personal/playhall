@@ -1,10 +1,10 @@
-import { saveSession, type Session } from '../api';
+import type { Session } from '../api';
 import { ChangePassword } from '../ChangePassword';
 import { AppBar, ThemePicker } from '../AppBar';
 import { DeviceSettings } from '../DeviceSettings';
 import { SoundSettings } from '../kit/SoundControls';
 
-export function Settings({ session, onSignOut }: { session: Session; onSignOut(): void }) {
+export function Settings({ session, onSignOut, onSession }: { session: Session; onSignOut(): void; onSession(s: Session): void }) {
   return (
     <div className="page">
       <AppBar session={session} onSignOut={onSignOut} active="settings" />
@@ -23,7 +23,7 @@ export function Settings({ session, onSignOut }: { session: Session; onSignOut()
         {!session.user.guest && (
           <section className="settings-card" aria-labelledby="set-password">
             <h2 id="set-password">Password</h2>
-            <ChangePassword session={session} onChanged={(s) => { saveSession(s); }} />
+            <ChangePassword session={session} onChanged={onSession} />
           </section>
         )}
         <section className="settings-card" aria-labelledby="set-look">

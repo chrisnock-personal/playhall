@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type Session } from '../api';
+import { api, readPref, writePref, type Session } from '../api';
 import { Logo } from '../ui';
 
 type Mode = 'guest' | 'signin' | 'register';
@@ -10,6 +10,8 @@ export function SignIn({ onSignedIn, roomCode }: { onSignedIn(s: Session): void;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  // The last choice on this device; off to begin with, for shared computers.
+  const [keep, setKeep] = useState(() => readPref('signin', { keep: false }).keep === true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [allowSignup, setAllowSignup] = useState(true);
@@ -28,8 +30,11 @@ export function SignIn({ onSignedIn, roomCode }: { onSignedIn(s: Session): void;
     setError(null);
     try {
       const path = mode === 'guest' ? '/auth/guest' : mode === 'signin' ? '/auth/login' : '/auth/register';
-      const body = mode === 'guest' ? { displayName } : mode === 'signin' ? { username, password } : { username, password, displayName: displayName || username };
-      onSignedIn(await api<Session>(path, { body }));
+      const body = mode === 'guest' ? { displayName } : mode === 'signin' ? { username, password, keep } : { username, password, displayName: displayName || username, keep };
+      const s = await api<Session>(path, { body });
+      if (mode === 'guest') { onSignedIn(s); return; }
+      writePref('signin', { keep });
+      onSignedIn({ ...s, keep });
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -63,6 +68,9 @@ export function SignIn({ onSignedIn, roomCode }: { onSignedIn(s: Session): void;
           <label className="field"><span>Display name{mode === 'register' ? ' (optional)' : ''}</span>
             <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={32} required={mode === 'guest'} autoComplete="nickname" />
           </label>
+        )}
+        {mode !== 'guest' && (
+          <label className="check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep me logged in on this device</label>
         )}
         {mode === 'guest' && <p className="hint">Guests can watch and play if the room allows it. Hosting a room needs an account.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}

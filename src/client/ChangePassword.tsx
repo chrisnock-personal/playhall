@@ -19,7 +19,7 @@ export function ChangePassword({ session, onChanged, required }: { session: Sess
     try {
       const s = await api<Session>('/auth/password', { method: 'POST', token: session.token, body: { current, next } });
       setCurrent(''); setNext(''); setAgain(''); setDone(true);
-      onChanged(s);
+      onChanged({ ...s, keep: session.keep });
     } catch (err) { setError(err instanceof ApiError ? err.message : 'Couldn’t change the password'); }
     finally { setBusy(false); }
   };
