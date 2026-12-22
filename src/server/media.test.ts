@@ -5,7 +5,7 @@ import { CAMERA_PREFIX, GameRunners, MediaSync, cameraPermission, cameraToken, g
 import { Auth } from './auth';
 
 const cfg = { url: 'http://livekit:7880', apiKey: 'key', apiSecret: 'x'.repeat(32) };
-const grantOf = async (r: { listen: boolean; talk: boolean; video: boolean }) => {
+const grantOf = async (r: { listen: boolean; talk: boolean; video: boolean; share?: boolean }) => {
   const jwt = await mediaToken(cfg, { code: 'ABC123', channel: 'table', userId: 'u1', name: 'Sam', ...r });
   return JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString()).video;
 };
@@ -160,4 +160,15 @@ test('OPENBOR_KNOWN_RUNNERS lists one runner per room', () => {
   assert.throws(() => GameRunners.fromEnv({ OPENBOR_KNOWN_RUNNERS: 'GAM123' }), /isn't CODE=runner/);
   assert.throws(() => GameRunners.fromEnv({ OPENBOR_KNOWN_RUNNERS: 'GAM123=97:gallery' }), /isn't CODE=runner/);
   assert.throws(() => GameRunners.fromEnv({ OPENBOR_KNOWN_RUNNERS: 'GAM123=97,GAM123=98' }), /given twice/);
+});
+
+test('the host may share the screen: the token names the screen share source, and only with a share right', async () => {
+  assert.deepEqual(publishSources({ talk: true, video: false, share: true }), [TrackSource.MICROPHONE, TrackSource.SCREEN_SHARE]);
+  assert.deepEqual(publishSources({ talk: false, video: false, share: true }), [TrackSource.SCREEN_SHARE], 'a host who does not talk still shares');
+  assert.equal(mediaPermission({ listen: true, talk: false, video: false, share: true }).canPublish, true);
+  const host = await mediaToken(cfg, { code: 'ABC123', channel: 'table', userId: 'u1', name: 'Sam', listen: true, talk: true, video: false, share: true });
+  const grant = JSON.parse(Buffer.from(host.split('.')[1], 'base64url').toString()).video;
+  assert.deepEqual(grant.canPublishSources, ['microphone', 'screen_share']);
+  const watcher = await grantOf({ listen: true, talk: true, video: false, share: false });
+  assert.deepEqual(watcher.canPublishSources, ['microphone'], 'a watcher cannot share');
 });

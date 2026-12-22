@@ -447,7 +447,9 @@ export class Room {
       const listen = read.includes(c) && !(c === 'table' && delayed);
       const talk = listen && write.includes(c);
       const video = talk && (seated ? c === 'table' : c === 'gallery' && this.rec.settings.watcherVideo);
-      return { listen, talk, video };
+      // The host can share their screen (a browser capture, Phase 4 step 1) on the table only.
+      const share = c === 'table' && userId === this.rec.hostId && listen;
+      return share ? { listen, talk, video, share } : { listen, talk, video };
     };
     return { table: right('table'), gallery: right('gallery') };
   }

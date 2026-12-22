@@ -38,6 +38,7 @@ const key = (c: VoiceChannel, id: string) => `${c}|${id}`;
 const emptySpeaking = (): Record<string, string[]> => ({ table: [], gallery: [] });
 /** LiveKit's protocol number for the camera in a permission's source list. */
 const CAMERA_SOURCE = 1;
+const SCREEN_SHARE_SOURCE = 3;
 /** Joining voice gives up after this long with an error, instead of "Joining…" for ever (#158). */
 const JOIN_TIMEOUT_MS = 20_000;
 /** The camera table's board camera (see src/server/media.ts). */
@@ -68,6 +69,11 @@ export interface Voice {
   setVolume(id: string, v: number): void;
   /** You may send your camera in the channel you're in. */
   canVideo: boolean;
+  /** You may show your screen to the table (the host). */
+  canShare: boolean;
+  sharing: boolean;
+  /** Start or stop sharing a window or tab (the browser asks which). */
+  toggleScreen(): Promise<void>;
   /** Your camera is on. */
   camera: boolean;
   cameraBusy: boolean;
@@ -99,6 +105,8 @@ export function useVoice(code: string, sessionToken: string): Voice {
   const channelRef = useRef<VoiceChannel | null>(null);
   const [canTalk, setCanTalk] = useState(false);
   const [canVideo, setCanVideo] = useState(false);
+  const [canShare, setCanShare] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [camera, setCamera] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [muted, setMuted] = useState(true);
@@ -122,7 +130,7 @@ export function useVoice(code: string, sessionToken: string): Voice {
       if (!r || !ch) continue;
       for (const p of r.remoteParticipants.values()) {
         for (const pub of p.trackPublications.values() as IterableIterator<RemoteTrackPublication>) {
-          const video = pub.source === Track.Source.Camera || (pub.source === Track.Source.ScreenShare && isGameStream(p.identity));
+          const video = pub.source === Track.Source.Camera || pub.source === Track.Source.ScreenShare;
           const want = pub.kind === Track.Kind.Audio ? main
             : video && (wanted.current.get(key(ch, p.identity)) ?? 0) > 0;
           if (pub.isDesired !== want) pub.setSubscribed(want);
@@ -147,6 +155,8 @@ export function useVoice(code: string, sessionToken: string): Voice {
       const sources = (perm?.canPublishSources ?? []) as number[];
       setCanTalk(!!perm?.canPublish);
       setCanVideo(!!perm?.canPublish && (sources.length === 0 || sources.includes(CAMERA_SOURCE)));
+      setCanShare(!!perm?.canPublish && sources.includes(SCREEN_SHARE_SOURCE));
+      setSharing(r.localParticipant.isScreenShareEnabled);
       setMuted(!r.localParticipant.isMicrophoneEnabled);
       setCamera(r.localParticipant.isCameraEnabled);
     } else {
@@ -160,7 +170,9 @@ export function useVoice(code: string, sessionToken: string): Voice {
         const you = p === conn.localParticipant;
         if (you && conn !== r) continue; // the view connection never sends
         if (p.isSpeaking) talk[ch].push(p.identity);
-        const cam = p.getTrackPublication(isGameStream(p.identity) ? Track.Source.ScreenShare : Track.Source.Camera);
+        // A shared screen replaces the camera tile while it's on (games and people alike).
+        const shot = p.getTrackPublication(Track.Source.ScreenShare);
+        const cam = shot && !shot.isMuted ? shot : isGameStream(p.identity) ? undefined : p.getTrackPublication(Track.Source.Camera);
         if (cam && !cam.isMuted) out.push({ channel: ch, id: p.identity, you, track: cam.track });
       }
     }
@@ -293,6 +305,10 @@ export function useVoice(code: string, sessionToken: string): Voice {
         const allowed = !!perm?.canPublish && (sources.length === 0 || sources.includes(CAMERA_SOURCE));
         const cam = r.localParticipant.getTrackPublication(Track.Source.Camera);
         if (!allowed && cam?.track) void r.localParticipant.unpublishTrack(cam.track, true).catch(() => {}).then(refresh);
+        // The same for a screen share, when the host's share right is taken away.
+        const shareAllowed = !!perm?.canPublish && sources.includes(SCREEN_SHARE_SOURCE);
+        const shot = r.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+        if (!shareAllowed && shot?.track) void r.localParticipant.unpublishTrack(shot.track, true).catch(() => {}).then(refresh);
       });
       listen(r);
 
@@ -332,6 +348,22 @@ export function useVoice(code: string, sessionToken: string): Voice {
     await r.localParticipant.setMicrophoneEnabled(!on, on ? undefined : constraints('audio', readDevicePrefs(), devices?.audioinput) as object);
     refresh();
   }, [refresh]);
+
+  const toggleScreen = useCallback(async () => {
+    const r = room.current;
+    if (!r || !lk || cameraBusy) return;
+    setCameraBusy(true); setError(null);
+    try {
+      await r.localParticipant.setScreenShareEnabled(!r.localParticipant.isScreenShareEnabled);
+    } catch (e) {
+      // Cancelling the browser's picker is not an error to show.
+      const name = (e as Error).name;
+      if (name !== 'NotAllowedError') setError((e as Error).message);
+    } finally {
+      setCameraBusy(false);
+      refresh();
+    }
+  }, [cameraBusy, refresh]);
 
   const toggleCamera = useCallback(async () => {
     const r = room.current;
@@ -415,7 +447,7 @@ export function useVoice(code: string, sessionToken: string): Voice {
 
   return {
     state, channel, canTalk, muted, needsClick, people, error, join, leave, toggleMute, startAudio, mode, setMode, talking, pushToTalk, setVolume,
-    canVideo, camera, cameraBusy, toggleCamera, feeds, speaking, watch, view, micTrack,
+    canVideo, canShare, sharing, toggleScreen, camera, cameraBusy, toggleCamera, feeds, speaking, watch, view, micTrack,
   };
 }
 
