@@ -69,6 +69,12 @@ export function VoiceDock({ voice, snap, compact }: { voice: Voice; snap: RoomSn
           <Icon name={voice.camera ? 'camera' : 'cameraOff'} size={18} />
         </button>
       )}
+      {voice.canShare && (
+        <button className={`btn small${voice.sharing ? ' primary' : ' ghost'}`} onClick={voice.toggleScreen} disabled={voice.cameraBusy}
+          aria-pressed={voice.sharing} title={voice.sharing ? 'Stop sharing your screen' : 'Share a window or tab with the table'}>
+          {voice.sharing ? 'Stop sharing' : 'Share screen'}
+        </button>
+      )}
       {voice.camera && !compact && <span className="cam-live" role="status">Camera on</span>}
       {voice.canTalk && !compact && (
         <select className="voice-mode" aria-label="How you talk" value={voice.mode} onChange={(e) => voice.setMode(e.target.value as 'open' | 'ptt')}>

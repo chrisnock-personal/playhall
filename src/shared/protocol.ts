@@ -63,7 +63,8 @@ export const DEFAULT_SETTINGS: Omit<RoomSettings, 'gameConfig'> = {
 
 /** What someone may do in one voice and video channel: hear and see it,
  *  talk in it, and send their camera to it. */
-export interface MediaRight { listen: boolean; talk: boolean; video: boolean }
+/** `share`: may show their screen to the table (the host, on the table only). */
+export interface MediaRight { listen: boolean; talk: boolean; video: boolean; share?: boolean }
 
 export interface MemberView {
   userId: string;

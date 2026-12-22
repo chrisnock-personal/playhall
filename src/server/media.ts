@@ -36,14 +36,16 @@ export const mediaRoomName = (code: string, channel: VoiceChannel, generation?: 
 /** What someone may send: the microphone when they may talk, the camera
  *  only when they may also show video. LiveKit treats an empty source list as
  *  "anything", so talking always names its sources. */
-export function publishSources(r: Pick<MediaRight, 'talk' | 'video'>): TrackSource[] {
-  if (!r.talk) return [];
-  return r.video ? [TrackSource.MICROPHONE, TrackSource.CAMERA] : [TrackSource.MICROPHONE];
+export function publishSources(r: Pick<MediaRight, 'talk' | 'video' | 'share'>): TrackSource[] {
+  const out: TrackSource[] = [];
+  if (r.talk) out.push(TrackSource.MICROPHONE, ...(r.video ? [TrackSource.CAMERA] : []));
+  if (r.share) out.push(TrackSource.SCREEN_SHARE);
+  return out;
 }
 
 /** The LiveKit permission for a set of rights (in the token and live updates). */
 export function mediaPermission(r: MediaRight) {
-  return { canSubscribe: r.listen, canPublish: r.talk, canPublishSources: publishSources(r), canPublishData: false };
+  return { canSubscribe: r.listen, canPublish: r.talk || !!r.share, canPublishSources: publishSources(r), canPublishData: false };
 }
 
 /** The table camera (a device filming the board in a camera table room):
@@ -169,7 +171,7 @@ export class MediaSync {
   changed(room: SyncedRoom): void {
     const code = room.rec.code;
     const sig = JSON.stringify([
-      room.rec.game.status, room.rec.seats, room.rec.settings, room.rec.tableCamera?.id ?? null, room.voiceGeneration(),
+      room.rec.game.status, room.rec.seats, room.rec.settings, room.rec.tableCamera?.id ?? null, room.rec.hostId, room.voiceGeneration(),
       this.runners.get(code),
     ]);
     if (this.last.get(code) === sig) return;
@@ -223,7 +225,7 @@ export class MediaSync {
   }
 }
 interface SyncedRoom {
-  rec: { code: string; seats: Record<string, unknown>; game: { status: string }; settings: unknown; tableCamera?: { id: string } | null };
+  rec: { code: string; hostId: string; seats: Record<string, unknown>; game: { status: string }; settings: unknown; tableCamera?: { id: string } | null };
   voiceGeneration(): string | null;
   teamVoiceChannels(): `team-${number}`[];
   voiceRight(userId: string, channel: VoiceChannel): MediaRight | null;
