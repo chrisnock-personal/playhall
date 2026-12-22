@@ -16,7 +16,7 @@ const ROOM_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const NAME_PREFIX = 'playhall-openbor-';
 const ENGINE_VOLUME = 'playhall-openbor-engine';
 /** Container states that hold a room slot. An exited room does not. */
-const LIVE_STATES = new Set(['created', 'running', 'paused', 'restarting']);
+const LIVE_STATES = new Set(['created', 'configured', 'running', 'paused', 'restarting', 'stopping']);
 
 export interface RunnerLimits {
   /** Rooms that may run at once on this host. */
@@ -75,10 +75,17 @@ export function createBody(roomId: string, limits: RunnerLimits): Record<string,
     resource_limits: {
       memory: { limit: limits.memoryBytes },
       cpu: { quota: Math.round(limits.cpus * 100000), period: 100000 },
+      // SpecGenerator has no `pids_limit`; the OCI resource block is where the process cap goes.
+      pids: { limit: limits.pids },
     },
-    pids_limit: limits.pids,
     restart_policy: 'no',
   };
+}
+
+/** libpod answers a name clash on create with status 500 and this cause, not only with 409. */
+function nameTaken(res: PodmanResponse): boolean {
+  const cause = (res.body as { cause?: unknown } | undefined)?.cause;
+  return res.status === 500 && cause === 'that name is already in use';
 }
 
 export class RunnerControl {
@@ -94,19 +101,25 @@ export class RunnerControl {
     }
   }
 
-  /** The room ids of containers in a live state, read from podman. Exited rooms are not listed. */
-  async liveRooms(): Promise<Set<string>> {
+  /** Every room container podman has, by room id, with its state (exited ones too). */
+  private async roomStates(): Promise<Map<string, string>> {
     const filters = encodeURIComponent(JSON.stringify({ name: [NAME_PREFIX] }));
     const listed = await this.podman({ method: 'GET', path: `/libpod/containers/json?all=true&filters=${filters}` });
     if (listed.status !== 200 || !Array.isArray(listed.body)) {
       throw new RunnerError(`podman could not list the rooms (status ${listed.status}).`, 'podman');
     }
-    const rooms = new Set<string>();
+    const rooms = new Map<string, string>();
     for (const item of listed.body as Array<{ Names?: string[]; State?: string }>) {
       const name = (item.Names ?? []).map((n) => n.replace(/^\//, '')).find((n) => n.startsWith(NAME_PREFIX));
-      if (name && LIVE_STATES.has(item.State ?? '')) rooms.add(name.slice(NAME_PREFIX.length));
+      if (name) rooms.set(name.slice(NAME_PREFIX.length), item.State ?? '');
     }
     return rooms;
+  }
+
+  /** The room ids of containers in a live state, read from podman. Exited rooms are not listed. */
+  async liveRooms(): Promise<Set<string>> {
+    const states = await this.roomStates();
+    return new Set([...states].filter(([, state]) => LIVE_STATES.has(state)).map(([id]) => id));
   }
 
   /** Rooms currently holding a slot, as podman reports them. */
@@ -136,7 +149,7 @@ export class RunnerControl {
         path: '/libpod/containers/create?name=' + encodeURIComponent(name),
         body: createBody(roomId, this.limits),
       });
-      if (made.status === 409) {
+      if (made.status === 409 || nameTaken(made)) {
         // A container with this name exists (for example, a room that exited). It is not ours to delete.
         throw new RunnerError('A room container with that name is still there. Stop it first.', 'already-running');
       }
@@ -158,15 +171,19 @@ export class RunnerControl {
     }
   }
 
+  /** Stops and removes a room. A room that already exited is only removed, so its id can be used again. */
   async stopRoom(roomId: string): Promise<void> {
     const name = roomContainerName(roomId);
-    if (!(await this.liveRooms()).has(roomId)) {
+    const state = (await this.roomStates()).get(roomId);
+    if (state === undefined) {
       throw new RunnerError('That room is not running.', 'not-running');
     }
-    const stopped = await this.podman({ method: 'POST', path: `/libpod/containers/${name}/stop?timeout=10` });
-    // 404: the container is already gone, so the room is stopped; the slot frees itself.
-    if (stopped.status !== 204 && stopped.status !== 304 && stopped.status !== 404) {
-      throw new RunnerError(`podman refused to stop the room (status ${stopped.status}).`, 'podman');
+    if (LIVE_STATES.has(state)) {
+      const stopped = await this.podman({ method: 'POST', path: `/libpod/containers/${name}/stop?timeout=10` });
+      // 304: already stopped. 404: already gone, so the room is stopped and the slot frees itself.
+      if (stopped.status !== 204 && stopped.status !== 304 && stopped.status !== 404) {
+        throw new RunnerError(`podman refused to stop the room (status ${stopped.status}).`, 'podman');
+      }
     }
     const removed = await this.podman({ method: 'DELETE', path: `/libpod/containers/${name}?force=true` });
     if (removed.status !== 200 && removed.status !== 204 && removed.status !== 404) {

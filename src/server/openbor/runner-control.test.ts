@@ -29,7 +29,8 @@ class FakePodman {
     }
     if (req.method === 'POST' && req.path.startsWith('/libpod/containers/create?name=')) {
       const name = decodeURIComponent(req.path.split('name=')[1]);
-      if (this.containers.has(name)) return { status: 409 };
+      // What podman 5.7 really answers for a name clash.
+      if (this.containers.has(name)) return { status: 500, body: { cause: 'that name is already in use' } };
       this.containers.set(name, 'created');
       return { status: 201 };
     }
@@ -76,7 +77,9 @@ test('create body is fixed except for the room name and limits', () => {
   assert.equal(body.resource_limits.memory.limit, LIMITS.memoryBytes);
   assert.equal(body.resource_limits.cpu.quota, 150000);
   assert.equal(body.resource_limits.cpu.period, 100000);
-  assert.equal(body.pids_limit, 256);
+  // The process cap sits in resource_limits; a top-level `pids_limit` is silently ignored by libpod.
+  assert.equal(body.resource_limits.pids.limit, 256);
+  assert.equal(body.pids_limit, undefined);
   // The engine volume is a named volume, read-only, and the only one; there is no `mounts` list.
   assert.deepEqual(body.volumes, [{ name: 'playhall-openbor-engine', dest: '/opt/openbor', options: ['ro'] }]);
   assert.equal(body.mounts, undefined);
@@ -177,6 +180,18 @@ test('a name conflict is refused and the existing container is never removed', a
   await assert.rejects(control.startRoom('room-1'), (e: unknown) => e instanceof RunnerError && e.code === 'already-running');
   assert.equal(fake.count('DELETE', '/libpod/containers/'), 0);
   assert.equal(fake.containers.get('playhall-openbor-room-1'), 'exited');
+});
+
+test('a room that exited can be stopped, and the same id then starts again', async () => {
+  const fake = new FakePodman();
+  const control = new RunnerControl(fake.transport, { ...LIMITS, maxRooms: 1 });
+  await control.startRoom('room-1');
+  fake.containers.set('playhall-openbor-room-1', 'exited'); // the engine quit on its own
+  await control.stopRoom('room-1');
+  assert.equal(fake.containers.has('playhall-openbor-room-1'), false);
+  assert.equal(fake.count('POST', '/libpod/containers/playhall-openbor-room-1/stop'), 0);
+  await control.startRoom('room-1');
+  assert.deepEqual(await control.runningRooms(), ['room-1']);
 });
 
 test('stop stops and removes the room, then frees the slot', async () => {
