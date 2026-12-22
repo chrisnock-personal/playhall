@@ -1,10 +1,11 @@
 # Game-room runner image for playhall-openbor (#7, step 1).
 # One container per game room. It runs a virtual display (Xvfb), a sound
-# server (PipeWire) and the OpenBOR engine, and streams the screen and sound
-# through the GStreamer agent. The engine itself is not baked into the image:
-# it is mounted read-only from a volume at /opt/openbor, so a new engine
-# build does not need a new image. The image runs as the unprivileged user
-# `node`, with no shell tools beyond what the runner needs.
+# server (PipeWire) and the OpenBOR engine. This step does not start a
+# streaming agent: the screen and sound are not sent out yet, so the image
+# exposes no port. The engine itself is not baked into the image: it is
+# mounted read-only from a volume at /opt/openbor, so a new engine build does
+# not need a new image. The image runs as the unprivileged user `node` (uid
+# 1000), with no shell tools beyond what the runner needs.
 FROM debian:bookworm-slim
 
 RUN apt-get update \
@@ -18,12 +19,11 @@ RUN apt-get update \
 
 COPY runner/entrypoint.sh /usr/local/bin/runner-entrypoint
 RUN chmod 0755 /usr/local/bin/runner-entrypoint \
- && useradd --uid 1000 --create-home node 2>/dev/null || true
+ && (id -u 1000 >/dev/null 2>&1 || useradd --uid 1000 --create-home node)
 
 ENV DISPLAY=:99 \
     XDG_RUNTIME_DIR=/tmp/runtime \
     OPENBOR_HOME=/opt/openbor
 
 USER node
-EXPOSE 8450
 ENTRYPOINT ["/usr/local/bin/runner-entrypoint"]

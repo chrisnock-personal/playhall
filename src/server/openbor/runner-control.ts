@@ -3,13 +3,20 @@
 // helper process that runs under its own host user. The helper accepts exactly
 // two requests: "start a game room" and "stop it". The image, command, mounts
 // and network are fixed here, and a room id is the only input from outside.
-// Limits are enforced before any podman call: a room cap, and a CPU and memory
-// cap on every container. Pure logic: the transport to podman is passed in, so
-// tests use a fake podman API.
+// Limits are enforced before any podman call: a room cap, and CPU, memory and
+// process caps on every container. Rooms are counted from podman, not kept in
+// memory, so a helper restart does not lose track of running rooms. Pure logic:
+// the transport to podman is passed in, so tests use a fake podman API.
+//
+// All paths are the libpod API (/libpod/...) and the create body is libpod's
+// SpecGenerator format, so the limits and volumes are applied as written.
 
 export const RUNNER_IMAGE = 'localhost/playhall-openbor:latest';
 const ROOM_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const NAME_PREFIX = 'playhall-openbor-';
+const ENGINE_VOLUME = 'playhall-openbor-engine';
+/** Container states that hold a room slot. An exited room does not. */
+const LIVE_STATES = new Set(['created', 'running', 'paused', 'restarting']);
 
 export interface RunnerLimits {
   /** Rooms that may run at once on this host. */
@@ -18,6 +25,8 @@ export interface RunnerLimits {
   memoryBytes: number;
   /** CPU per room, in whole or fractional cores. */
   cpus: number;
+  /** Processes and threads per room. */
+  pids: number;
 }
 
 export interface PodmanRequest {
@@ -50,31 +59,31 @@ export function roomContainerName(roomId: string): string {
   return NAME_PREFIX + roomId;
 }
 
-/** The podman create body for one room. Only the room name varies. */
+/** The libpod create body for one room. Only the room name varies. */
 export function createBody(roomId: string, limits: RunnerLimits): Record<string, unknown> {
   return {
     name: roomContainerName(roomId),
     image: RUNNER_IMAGE,
     user: '1000:1000',
-    read_only: false,
     privileged: false,
     cap_drop: ['ALL'],
     no_new_privileges: true,
     netns: { nsmode: 'bridge' },
     portmappings: [],
-    mounts: [
-      { type: 'volume', source: 'playhall-openbor-engine', destination: '/opt/openbor', options: ['ro'] },
-    ],
+    // Named volumes use the `volumes` list (NamedVolume: name, dest, options).
+    volumes: [{ name: ENGINE_VOLUME, dest: '/opt/openbor', options: ['ro'] }],
     resource_limits: {
       memory: { limit: limits.memoryBytes },
       cpu: { quota: Math.round(limits.cpus * 100000), period: 100000 },
     },
+    pids_limit: limits.pids,
     restart_policy: 'no',
   };
 }
 
 export class RunnerControl {
-  private readonly rooms = new Set<string>();
+  /** Starts run one at a time, so each one counts the rooms the one before it made. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly podman: PodmanTransport,
@@ -85,56 +94,83 @@ export class RunnerControl {
     }
   }
 
-  /** Rooms currently started by this helper. */
-  runningRooms(): string[] {
-    return [...this.rooms].sort();
+  /** The room ids of containers in a live state, read from podman. Exited rooms are not listed. */
+  async liveRooms(): Promise<Set<string>> {
+    const filters = encodeURIComponent(JSON.stringify({ name: [NAME_PREFIX] }));
+    const listed = await this.podman({ method: 'GET', path: `/libpod/containers/json?all=true&filters=${filters}` });
+    if (listed.status !== 200 || !Array.isArray(listed.body)) {
+      throw new RunnerError(`podman could not list the rooms (status ${listed.status}).`, 'podman');
+    }
+    const rooms = new Set<string>();
+    for (const item of listed.body as Array<{ Names?: string[]; State?: string }>) {
+      const name = (item.Names ?? []).map((n) => n.replace(/^\//, '')).find((n) => n.startsWith(NAME_PREFIX));
+      if (name && LIVE_STATES.has(item.State ?? '')) rooms.add(name.slice(NAME_PREFIX.length));
+    }
+    return rooms;
   }
 
-  async startRoom(roomId: string): Promise<{ name: string }> {
+  /** Rooms currently holding a slot, as podman reports them. */
+  async runningRooms(): Promise<string[]> {
+    return [...(await this.liveRooms())].sort();
+  }
+
+  startRoom(roomId: string): Promise<{ name: string }> {
+    const run = this.queue.then(() => this.startOne(roomId));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async startOne(roomId: string): Promise<{ name: string }> {
     const name = roomContainerName(roomId);
-    if (this.rooms.has(roomId)) {
-      throw new RunnerError('That room is already running.', 'already-running');
-    }
-    if (this.rooms.size >= this.limits.maxRooms) {
-      throw new RunnerError('All game room slots are in use.', 'room-cap');
-    }
-    // Reserve the slot before the await, so two starts cannot both pass the cap.
-    this.rooms.add(roomId);
+    let created = false;
     try {
-      const created = await this.podman({
+      const live = await this.liveRooms();
+      if (live.has(roomId)) {
+        throw new RunnerError('That room is already running.', 'already-running');
+      }
+      if (live.size >= this.limits.maxRooms) {
+        throw new RunnerError('All game room slots are in use.', 'room-cap');
+      }
+      const made = await this.podman({
         method: 'POST',
-        path: '/containers/create?name=' + encodeURIComponent(name),
+        path: '/libpod/containers/create?name=' + encodeURIComponent(name),
         body: createBody(roomId, this.limits),
       });
-      if (created.status !== 201) {
-        throw new RunnerError(`podman refused to create the room (status ${created.status}).`, 'podman');
+      if (made.status === 409) {
+        // A container with this name exists (for example, a room that exited). It is not ours to delete.
+        throw new RunnerError('A room container with that name is still there. Stop it first.', 'already-running');
       }
-      const started = await this.podman({ method: 'POST', path: `/containers/${name}/start` });
+      if (made.status !== 201) {
+        throw new RunnerError(`podman refused to create the room (status ${made.status}).`, 'podman');
+      }
+      created = true;
+      const started = await this.podman({ method: 'POST', path: `/libpod/containers/${name}/start` });
       if (started.status !== 204 && started.status !== 304) {
         throw new RunnerError(`podman refused to start the room (status ${started.status}).`, 'podman');
       }
       return { name };
     } catch (err) {
-      // Free the slot and remove a half-made container.
-      this.rooms.delete(roomId);
-      await this.podman({ method: 'DELETE', path: `/containers/${name}?force=true` }).catch(() => undefined);
+      // Remove only the container this call created, and only if it is still ours to remove.
+      if (created) {
+        await this.podman({ method: 'DELETE', path: `/libpod/containers/${name}?force=true` }).catch(() => undefined);
+      }
       throw err;
     }
   }
 
   async stopRoom(roomId: string): Promise<void> {
     const name = roomContainerName(roomId);
-    if (!this.rooms.has(roomId)) {
+    if (!(await this.liveRooms()).has(roomId)) {
       throw new RunnerError('That room is not running.', 'not-running');
     }
-    const stopped = await this.podman({ method: 'POST', path: `/containers/${name}/stop?timeout=10` });
-    if (stopped.status !== 204 && stopped.status !== 304) {
+    const stopped = await this.podman({ method: 'POST', path: `/libpod/containers/${name}/stop?timeout=10` });
+    // 404: the container is already gone, so the room is stopped; the slot frees itself.
+    if (stopped.status !== 204 && stopped.status !== 304 && stopped.status !== 404) {
       throw new RunnerError(`podman refused to stop the room (status ${stopped.status}).`, 'podman');
     }
-    const removed = await this.podman({ method: 'DELETE', path: `/containers/${name}?force=true` });
-    if (removed.status !== 204 && removed.status !== 404) {
+    const removed = await this.podman({ method: 'DELETE', path: `/libpod/containers/${name}?force=true` });
+    if (removed.status !== 200 && removed.status !== 204 && removed.status !== 404) {
       throw new RunnerError(`podman refused to remove the room (status ${removed.status}).`, 'podman');
     }
-    this.rooms.delete(roomId);
   }
 }
