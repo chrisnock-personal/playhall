@@ -107,7 +107,7 @@ test('room sync keeps the room’s own runner at the table and removes any other
   const sync = new MediaSync(cfg, runners);
   (sync as unknown as { client: typeof fake }).client = fake;
   const room = {
-    rec: { code: 'GAM123', seats: {}, game: { status: 'playing' }, settings: {}, tableCamera: null },
+    rec: { code: 'GAM123', hostId: 'host-a', seats: {}, game: { status: 'playing' }, settings: {}, tableCamera: null },
     voiceGeneration: () => null,
     teamVoiceChannels: () => [],
     voiceRight: () => ({ listen: true, talk: true, video: false }),
@@ -135,7 +135,7 @@ test('a room’s runner change makes room sync run again', () => {
   const applied: string[] = [];
   (sync as unknown as { apply(code: string): Promise<void> }).apply = async (code: string) => { applied.push(code); };
   const room = {
-    rec: { code: 'GAM123', seats: {}, game: { status: 'playing' }, settings: {}, tableCamera: null },
+    rec: { code: 'GAM123', hostId: 'host-a', seats: {}, game: { status: 'playing' }, settings: {}, tableCamera: null },
     voiceGeneration: () => null, teamVoiceChannels: () => [], voiceRight: () => null, isTableCamera: () => false,
   };
   const last = (sync as unknown as { last: Map<string, string> }).last;
@@ -171,4 +171,21 @@ test('the host may share the screen: the token names the screen share source, an
   assert.deepEqual(grant.canPublishSources, ['microphone', 'screen_share']);
   const watcher = await grantOf({ listen: true, talk: true, video: false, share: false });
   assert.deepEqual(watcher.canPublishSources, ['microphone'], 'a watcher cannot share');
+});
+
+test('a host change changes the room sync signature, so the old host loses the share right', () => {
+  const sync = new MediaSync(cfg, new GameRunners());
+  const applied: string[] = [];
+  (sync as unknown as { apply(code: string): Promise<void> }).apply = async (code: string) => { applied.push(code); };
+  const room = {
+    rec: { code: 'GAM123', hostId: 'host-a', seats: {}, game: { status: 'playing' }, settings: {}, tableCamera: null },
+    voiceGeneration: () => null, teamVoiceChannels: () => [], voiceRight: () => null, isTableCamera: () => false,
+  };
+  const last = (sync as unknown as { last: Map<string, string> }).last;
+  sync.changed(room);
+  const before = last.get('GAM123');
+  room.rec.hostId = 'host-b';
+  sync.changed(room);
+  assert.notEqual(last.get('GAM123'), before, 'a new host makes room sync run again');
+  for (const t of (sync as unknown as { timers: Map<string, ReturnType<typeof setTimeout>> }).timers.values()) clearTimeout(t);
 });

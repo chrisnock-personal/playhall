@@ -171,7 +171,7 @@ export class MediaSync {
   changed(room: SyncedRoom): void {
     const code = room.rec.code;
     const sig = JSON.stringify([
-      room.rec.game.status, room.rec.seats, room.rec.settings, room.rec.tableCamera?.id ?? null, room.voiceGeneration(),
+      room.rec.game.status, room.rec.seats, room.rec.settings, room.rec.tableCamera?.id ?? null, room.rec.hostId, room.voiceGeneration(),
       this.runners.get(code),
     ]);
     if (this.last.get(code) === sig) return;
@@ -225,7 +225,7 @@ export class MediaSync {
   }
 }
 interface SyncedRoom {
-  rec: { code: string; seats: Record<string, unknown>; game: { status: string }; settings: unknown; tableCamera?: { id: string } | null };
+  rec: { code: string; hostId: string; seats: Record<string, unknown>; game: { status: string }; settings: unknown; tableCamera?: { id: string } | null };
   voiceGeneration(): string | null;
   teamVoiceChannels(): `team-${number}`[];
   voiceRight(userId: string, channel: VoiceChannel): MediaRight | null;

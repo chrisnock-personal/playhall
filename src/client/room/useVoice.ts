@@ -38,6 +38,7 @@ const key = (c: VoiceChannel, id: string) => `${c}|${id}`;
 const emptySpeaking = (): Record<string, string[]> => ({ table: [], gallery: [] });
 /** LiveKit's protocol number for the camera in a permission's source list. */
 const CAMERA_SOURCE = 1;
+const MICROPHONE_SOURCE = 2;
 const SCREEN_SHARE_SOURCE = 3;
 /** Joining voice gives up after this long with an error, instead of "Joining…" for ever (#158). */
 const JOIN_TIMEOUT_MS = 20_000;
@@ -153,7 +154,7 @@ export function useVoice(code: string, sessionToken: string): Voice {
       })));
       const perm = r.localParticipant.permissions;
       const sources = (perm?.canPublishSources ?? []) as number[];
-      setCanTalk(!!perm?.canPublish);
+      setCanTalk(!!perm?.canPublish && (sources.length === 0 || sources.includes(MICROPHONE_SOURCE)));
       setCanVideo(!!perm?.canPublish && (sources.length === 0 || sources.includes(CAMERA_SOURCE)));
       setCanShare(!!perm?.canPublish && sources.includes(SCREEN_SHARE_SOURCE));
       setSharing(r.localParticipant.isScreenShareEnabled);
