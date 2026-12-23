@@ -349,8 +349,10 @@ a Playhall room's table channel instead of the RTP ports:
   seat may make 60 key changes a second, with bursts of up to 16 (a held
   button sent again costs nothing). An update over budget waits, and a newer
   one from the same seat replaces it, so a flood ends on the latest buttons and
-  one seat flooding never slows the others. Letting go of keys (leaving, the
-  runner stopping) is never held back. Playhall's own tokens still can't send
+  one seat flooding never slows the others. Releasing all of a seat's keys
+  when its player leaves or the runner stops is never held back. A player's own
+  key release counts like any change, so in a flood it can wait (about 0.13 s
+  at most). Playhall's own tokens still can't send
   data, so for now only a test page can press buttons; the in-room controls
   are a later step. When they come, grant data only to seated players in the
   table channel, and only while the room has a runner.
@@ -439,7 +441,9 @@ in a room (here `TEST7`) with
 `OPENBOR_ROOM=TEST7 OPENBOR_DISPLAY=:97 npx tsx scripts/openbor-delay/measure.mts`
 with the same `LIVEKIT_*` settings. The script makes its own player tokens
 for `tester-1`..`tester-4`, signed with the LiveKit key and secret, because
-they need `canPublishData`, which Playhall's own tokens don't grant yet. If a
+they need `canPublishData`, which Playhall's own tokens don't grant yet. `OPENBOR_DISPLAY` must be the
+runner's own Xvfb display, because the script sends Escape there with
+`xdotool`. If a
 Playhall server shares that LiveKit, add `TEST7=97` to its
 `OPENBOR_KNOWN_RUNNERS`. It prints the table's numbers as JSON (`TRIALS`
 tries per player, default 20; `RESULTS=<file>` also saves every try). It needs

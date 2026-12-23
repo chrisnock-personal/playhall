@@ -38,6 +38,7 @@ const PLACEHOLDER_SINK = 'auto_null';
 const MAX_SOCKET_PATH = 100;
 const READY_TIMEOUT_MS = 10_000;
 const POLL_MS = 50;
+const SINK_CHECK_MS = 5_000;
 const LOG_TAIL_BYTES = 600;
 
 // Variables that would point the server or its clients at the user's session.
@@ -177,8 +178,22 @@ const PIPEWIRE_DROP_IN = 'context.properties = { module.raop = false }\n';
 
 export type SpawnChild = (file: string, args: string[], options: { env: NodeJS.ProcessEnv; log: number }) => ChildLike;
 
-const spawnChild: SpawnChild = (file, args, options) =>
-  spawn(file, args, { env: options.env, stdio: ['ignore', options.log, options.log] }) as ChildLike;
+/**
+ * The command that starts file so that the kernel kills it when the runner
+ * dies, even by SIGKILL. setpriv replaces itself with the program, so the
+ * process id stays the same. Without setpriv the next runner's sweep still
+ * clears up (removeStaleServers).
+ */
+export function dieWithRunner(file: string, args: string[], setpriv: boolean): [string, string[]] {
+  return setpriv ? ['setpriv', ['--pdeathsig', 'KILL', '--', file, ...args]] : [file, args];
+}
+
+const hasSetpriv = ['/usr/bin/setpriv', '/bin/setpriv'].some((file) => fs.existsSync(file));
+
+export const spawnChild: SpawnChild = (file, args, options) => {
+  const [command, commandArgs] = dieWithRunner(file, args, hasSetpriv);
+  return spawn(command, commandArgs, { env: options.env, stdio: ['ignore', options.log, options.log] }) as ChildLike;
+};
 
 export interface PrivateAudioServerOptions {
   /** Where the private folder is made (default /tmp: socket paths must stay short). */
@@ -189,6 +204,8 @@ export interface PrivateAudioServerOptions {
   /** The server stopped on its own after it had started. */
   onFail?: (reason: string) => void;
   readyTimeoutMs?: number;
+  /** How often watchSinks() looks again. */
+  sinkCheckMs?: number;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -206,6 +223,7 @@ export class PrivateAudioServer implements Stoppable {
   private ready = false;
   private stopping = false;
   private removed = false;
+  private sinkTimer: ReturnType<typeof setInterval> | null = null;
   private failure: string | null = null;
 
   constructor(private readonly options: PrivateAudioServerOptions = {}) {
@@ -270,6 +288,35 @@ export class PrivateAudioServer implements Stoppable {
     this.ready = true;
   }
 
+  /**
+   * Looks at the sinks now and then again for as long as the server runs, since
+   * one can appear after start(). Anything but the placeholder and the allowed
+   * sinks is reported through onFail: a stream could be moved onto it.
+   */
+  watchSinks(allowed: readonly string[]): void {
+    const check = async () => {
+      let listing: string;
+      try {
+        listing = await this.pactl()(['list', 'short', 'sinks']);
+      } catch {
+        return; // a part that died is reported by partEnded
+      }
+      const extra = unexpectedSinks(listing, allowed);
+      if (extra.length === 0 || this.stopping) return;
+      this.stopWatching();
+      this.options.onFail?.(`The private sound server is no longer private: it lists ${extra.join(', ')}.`);
+    };
+    this.stopWatching();
+    this.sinkTimer = setInterval(() => void check(), this.options.sinkCheckMs ?? SINK_CHECK_MS);
+    this.sinkTimer.unref();
+    void check();
+  }
+
+  private stopWatching(): void {
+    if (this.sinkTimer) clearInterval(this.sinkTimer);
+    this.sinkTimer = null;
+  }
+
   private spawnPart(name: string, file: string, args: string[], env: NodeJS.ProcessEnv): void {
     const child = this.spawnChildFn(file, args, { env, log: this.logFd as number });
     const part = { name, child, stoppable: childStoppable(name, child) };
@@ -310,6 +357,7 @@ export class PrivateAudioServer implements Stoppable {
 
   async stop(): Promise<void> {
     this.stopping = true;
+    this.stopWatching();
     // The sound server first, the core last.
     for (const part of [...this.parts].reverse()) await part.stoppable.stop();
     this.cleanUp();
@@ -317,6 +365,7 @@ export class PrivateAudioServer implements Stoppable {
 
   stopNow(): void {
     this.stopping = true;
+    this.stopWatching();
     for (const part of [...this.parts].reverse()) part.stoppable.stopNow();
     this.cleanUp();
   }

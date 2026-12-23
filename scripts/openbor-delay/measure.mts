@@ -18,6 +18,9 @@
 // use them. If a Playhall server shares that LiveKit, list the runner in its
 // OPENBOR_KNOWN_RUNNERS (TEST7=97), or room sync removes it from the table.
 //
+// OPENBOR_DISPLAY must be the runner's own Xvfb display: Escape is sent there,
+// so on any other display it would press Escape in whatever is open on it.
+//
 // Sound: the browsers start muted (tests/mute.mjs) and the page plays the
 // game's sound at volume 0. The runner keeps the engine's sound on its own null
 // sink. Env: TRIALS (default 20 per player), RESULTS (a JSON file to write).
@@ -43,6 +46,8 @@ const xenv = { ...process.env, DISPLAY };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'openbor-delay-'));
+// Removed however the run ends, short of being killed.
+process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
 const bundle = path.join(work, 'bundle.js');
 await build({ entryPoints: [path.join(here, 'page.ts')], bundle: true, format: 'iife', outfile: bundle, logLevel: 'error' });
 const server = http.createServer((req, res) => {
@@ -148,4 +153,3 @@ console.log(JSON.stringify(out, null, 1));
 if (process.env.RESULTS) fs.writeFileSync(process.env.RESULTS, JSON.stringify({ out, raw: results }, null, 1));
 await browser.close();
 server.close();
-fs.rmSync(work, { recursive: true, force: true });

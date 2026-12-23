@@ -11,7 +11,7 @@
 // its final arguments, ours included, through ignoreDefaultArgs, so the mute
 // flag is taken out of that list too. WebKit (Playwright's
 // Safari engine) has no mute switch, so it refuses to start unless it runs in
-// CI (no speakers there) or WEBKIT_NULL_SINK names an existing null sink, which
+// GitHub Actions (no speakers there) or WEBKIT_NULL_SINK names an existing null sink, which
 // then gets its sound from the moment each stream is created (PULSE_SINK).
 import { execFileSync } from 'node:child_process';
 
@@ -57,10 +57,11 @@ export function mutedLaunchOptions(engine, options = {}, env = process.env, modu
   }
   if (engine === 'firefox') return { ...options, firefoxUserPrefs: { ...options.firefoxUserPrefs, ...MUTE_FIREFOX_PREFS } };
   if (engine === 'webkit') {
-    if (env.CI) return { ...options };
+    // CI alone is often set by hand, on a machine with speakers.
+    if (env.CI && env.GITHUB_ACTIONS === 'true') return { ...options };
     const sink = env.WEBKIT_NULL_SINK;
     if (!sink) {
-      throw new Error('WebKit has no mute switch, so it only runs in CI (CI set). To run it here, create a null sink '
+      throw new Error('WebKit has no mute switch, so it only runs in GitHub Actions (CI and GITHUB_ACTIONS=true). To run it here, create a null sink '
         + '(pactl load-module module-null-sink sink_name=playhall_test) and set WEBKIT_NULL_SINK=playhall_test.');
     }
     if (!isNullSink(modules(), sink)) {
