@@ -338,12 +338,15 @@ npm run demo             # demo data into DATABASE_URL (--remove to take it out)
 Every test and screenshot browser starts through `launchMuted()` in
 `tests/mute.mjs`, so a test run plays nothing on your speakers: Chromium and
 Firefox are muted, and a unit test fails if any other file imports Playwright
-or starts a browser. WebKit has no mute switch, so outside CI it refuses to
-start unless `WEBKIT_NULL_SINK` names a null sink to play into:
+or starts a browser. WebKit has no mute switch, so outside GitHub Actions
+(`CI` and `GITHUB_ACTIONS=true`) it refuses to start unless `WEBKIT_NULL_SINK`
+names a null sink to play into. Whether WebKit always honours that sink has not
+been checked, so turn your speakers down the first time. Remove the sink after:
 
 ```sh
-pactl load-module module-null-sink sink_name=playhall_test
+module=$(pactl load-module module-null-sink sink_name=playhall_test)
 WEBKIT_NULL_SINK=playhall_test node tests/browser.mjs http://localhost:8450 webkit
+pactl unload-module "$module"
 ```
 
 ### CI and releases

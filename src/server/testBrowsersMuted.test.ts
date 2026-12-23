@@ -3,7 +3,9 @@
 // launchMutedProfile() there. This
 // checks the mute it applies, then reads every script in the repo and fails
 // if any other file imports Playwright or starts a browser, without starting
-// a browser or playing anything.
+// a browser or playing anything. It reads the text, so it does not catch a
+// module name built at runtime, or a browser program started directly with
+// spawn or exec.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -93,8 +95,11 @@ test('WebKit refuses to start outside CI unless it is on a null sink', () => {
     + '536870914\tmodule-loopback\tsink_name=speakers_loop';
   const noPactl = () => assert.fail('pactl is not read in CI');
 
-  assert.deepEqual(mutedLaunchOptions('webkit', {}, { CI: 'true' }, noPactl), {});
-  assert.throws(() => mutedLaunchOptions('webkit', {}, {}, () => modules), /only runs in CI/);
+  assert.deepEqual(mutedLaunchOptions('webkit', {}, { CI: 'true', GITHUB_ACTIONS: 'true' }, noPactl), {});
+  // CI or GITHUB_ACTIONS alone is not enough.
+  assert.throws(() => mutedLaunchOptions('webkit', {}, { CI: '1' }, () => modules), /only runs in GitHub Actions/);
+  assert.throws(() => mutedLaunchOptions('webkit', {}, { GITHUB_ACTIONS: 'true' }, () => modules), /only runs in GitHub Actions/);
+  assert.throws(() => mutedLaunchOptions('webkit', {}, {}, () => modules), /only runs in GitHub Actions/);
   assert.throws(() => mutedLaunchOptions('webkit', {}, { WEBKIT_NULL_SINK: 'speakers_loop' }, () => modules), /not a null sink/);
   assert.throws(() => mutedLaunchOptions('webkit', {}, { WEBKIT_NULL_SINK: 'playhall' }, () => modules), /not a null sink/);
   assert.throws(() => mutedLaunchOptions('webkit', {}, { WEBKIT_NULL_SINK: 'playhall_test' }, () => ''), /not a null sink/);

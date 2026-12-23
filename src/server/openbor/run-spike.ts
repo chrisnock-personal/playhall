@@ -149,6 +149,7 @@ async function main(): Promise<void> {
   // (never on the host's default output) and no capture starts.
   let sink: NullSink | null = null;
   let pulseServer: string | undefined;
+  let privateServer: PrivateAudioServer | null = null;
   if (streaming) {
     try {
       if (audioMode === 'private') {
@@ -161,6 +162,7 @@ async function main(): Promise<void> {
         );
         await server.start();
         pulseServer = server.pulseServer;
+        privateServer = server;
       }
       const created = session.add(new NullSink(cfg.display, process.pid, makePactlRun(pulseServer), pulseServer));
       try {
@@ -216,6 +218,9 @@ async function main(): Promise<void> {
     console.error(`OpenBOR exited (${describeExit(code, signal)}). Stopping the capture and Xvfb.`);
     stopThen(code ?? 1);
   });
+
+  // A real output could turn up on the runner's own server after it was checked.
+  if (sink && pulseServer) privateServer?.watchSinks([sink.name]);
 
   // On the host's sound server SDL plays to the default sink and ignores
   // PULSE_SINK, so keep the engine's audio on this runner's sink until the sink

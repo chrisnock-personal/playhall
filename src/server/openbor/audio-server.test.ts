@@ -8,6 +8,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import {
   PrivateAudioServer,
   audioModeFromEnv,
+  dieWithRunner,
   ownerRecord,
   pulseServerFor,
   removeStaleServers,
@@ -312,6 +313,31 @@ test('a folder whose runner can\'t be judged is left alone', async () => {
     assert.deepEqual(removeStaleServers(path.join(base, 'missing')), []);
   } finally {
     for (const child of started) child.kill('SIGKILL');
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('the server parts are started so they die with the runner', () => {
+  assert.deepEqual(dieWithRunner('pipewire', ['-x'], true), ['setpriv', ['--pdeathsig', 'KILL', '--', 'pipewire', '-x']]);
+  assert.deepEqual(dieWithRunner('pipewire', ['-x'], false), ['pipewire', ['-x']]);
+});
+
+test('a sink that turns up after start is reported once', async () => {
+  const base = tmpBase();
+  const reasons: string[] = [];
+  let listing = '1\tauto_null\n2\tplayhall_openbor_99\n';
+  const server = makeServer(base, fakeSpawn(), async () => listing, { onFail: (r: string) => reasons.push(r), sinkCheckMs: 5 });
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 40));
+  try {
+    server.watchSinks(['playhall_openbor_99']);
+    await wait();
+    assert.deepEqual(reasons, []);
+    listing += '3\talsa_output.speakers\n';
+    await wait();
+    assert.equal(reasons.length, 1);
+    assert.match(reasons[0], /alsa_output\.speakers/);
+  } finally {
+    await server.stop();
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
