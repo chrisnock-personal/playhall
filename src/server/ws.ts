@@ -12,6 +12,12 @@ import type { RoomManager } from './rooms/manager';
 import { RoomError, type Room } from './rooms/room';
 import type { ClientMessage, ServerMessage, SessionUser } from '../shared/protocol';
 
+/** Parse one client frame. Strings are cleaned of NUL characters and lone surrogates
+ *  so the rest of the app only ever sees well-formed text. */
+export function parseClientMessage(data: unknown): ClientMessage {
+  return JSON.parse(String(data), (_k, v) => typeof v === 'string' ? v.replace(/\0/g, '').toWellFormed() : v);
+}
+
 interface Conn {
   ws: WebSocket;
   user: SessionUser;
@@ -84,7 +90,7 @@ export class RoomSockets {
     ws.on('pong', () => { conn.alive = true; });
     const onMessage = (data: unknown) => {
       let msg: ClientMessage;
-      try { msg = JSON.parse(String(data)); } catch { return; }
+      try { msg = parseClientMessage(data); } catch { return; }
       try {
         room.handle(user, msg);
       } catch (err) {
