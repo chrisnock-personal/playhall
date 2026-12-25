@@ -238,3 +238,43 @@ function byId(s: CarpetState, id: string) {
   if (!u) throw new Error(`no ${id}`);
   return u;
 }
+
+test('fog: the offered squares do not change when an unseen enemy stands on the way', () => {
+  // The brown Trooper on the sock at (7,4) is out of sight from the Dasher at (4,4) (sock, two squares or more).
+  const movesWith = (bx: number, by: number) => {
+    const s = scene(true, [['0', 'Dasher', 4, 4]], [['0', 'Trooper', bx, by]]);
+    assert.equal(view(s, 'green').units.some(u => u.side === 'brown' && u.mark === 'seen'), false, 'the enemy is unseen');
+    return JSON.stringify(view(s, 'green').options['green-0'].moves);
+  };
+  assert.equal(movesWith(7, 4), movesWith(11, 0), 'an unseen enemy on the path must not show as a gap');
+});
+
+test('fog: the other side is not told which hidden figure acted, or which one is active', () => {
+  let s = scene(true, [['0', 'Dasher', 4, 4]], [['0', 'Trooper', 11, 0]]);
+  s = ok(act(s, 'green', { type: 'move', unit: 'green-0', to: { x: 4, y: 3 } }));
+  const brown = view(s, 'brown');
+  assert.deepEqual(brown.acted, []);
+  assert.equal(brown.active, null);
+  assert.deepEqual(view(s, 'green').acted, ['green-0']);
+  assert.equal(view(s, 'green').active?.unit, 'green-0');
+});
+
+test('malformed actions come back as errors, not exceptions', () => {
+  const s = ready();
+  const bad: unknown[] = [
+    null, 'move', { type: 'move' }, { type: 'move', unit: 'green-0' }, { type: 'move', unit: 'green-0', to: null },
+    { type: 'move', unit: 5, to: { x: 1, y: 1 } }, { type: 'fire', unit: 'green-0' },
+    { type: 'fire', unit: 'green-0', at: { x: 'a', y: 1 } }, { type: 'heal', unit: 'green-0' }, { type: 'nope' },
+  ];
+  for (const a of bad) {
+    const r = carpetCommand.act(s, 'green', a, 0, ctx);
+    assert.ok('error' in r, `should refuse ${JSON.stringify(a)}`);
+  }
+  const setup = carpetCommand.create({ fog: true }, 0, ctx);
+  const badPlace: unknown[] = [{ type: 'place' }, { type: 'place', units: null }, { type: 'place', units: 'x' },
+    { type: 'place', units: [null, ...GREEN.slice(1)] }, { type: 'place', units: [{ kind: 'Tank', x: 0, y: 9 }, ...GREEN.slice(1)] }];
+  for (const a of badPlace) {
+    const r = carpetCommand.act(setup, 'green', a, 0, ctx);
+    assert.ok('error' in r, `should refuse ${JSON.stringify(a)}`);
+  }
+});

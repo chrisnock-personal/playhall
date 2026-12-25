@@ -1,11 +1,10 @@
 // Browser test for Carpet Command against a running server:
 //   node tests/carpetcommand.mjs http://localhost:8450 [chromium|firefox|webkit]
-// Two players on phone-sized screens and a watcher play the first turns on
-// the real board: both sides place (Place for me), the battle starts, each
-// side moves a figure and passes. Checks that a player never gets the other
-// side's hidden figures during setup, that a watcher sees all sixteen, that
-// the page does not scroll sideways on a 390 px screen, and that no page
-// error is raised. Fails on any page error.
+// Two players on phone-sized screens and a watcher play on the real board. The host places all eight figures
+// by tapping (real mouse taps, one figure at a time); the guest uses Place for me. Then the battle starts and
+// each side selects a figure, moves it, previews a shot without firing, and passes. Checks that a player never
+// gets the other side's hidden figures during setup, that a watcher sees all sixteen, that the page does not
+// scroll sideways on a 390 px screen, and that no page error is raised. Fails on any page error.
 import { ENGINES, launchMuted } from './mute.mjs';
 import assert from 'node:assert/strict';
 
@@ -50,17 +49,50 @@ async function open(session, viewport = PHONE) {
 }
 const shot = (page, name) => (out ? page.screenshot({ path: `${out}/${name}-${engine}.png`, fullPage: true }) : null);
 
+/** A real tap at the centre of an element, so the test fails if the wrong thing is under the finger. */
+async function tap(page, locator) {
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  assert.ok(box, 'the tap target is on screen');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Taps a shaded square that is not under a figure's own tap circle, so the tap moves or aims rather than re-picks. */
+async function tapSquare(page, name) {
+  const tints = page.locator(`.cc-tint.${name}`);
+  for (let i = 0; i < await tints.count(); i++) {
+    const t = tints.nth(i);
+    await t.scrollIntoViewIfNeeded();
+    const box = await t.boundingBox();
+    if (!box) continue;
+    const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [box.x + box.width / 2, box.y + box.height / 2]);
+    if (hit === 'polygon') { await tap(page, t); return; }
+  }
+  assert.fail(`no free ${name} square to tap`);
+}
+
 async function takeTurn(page, side, name) {
-  await page.waitForSelector('.cc-status :text("Your turn")', { timeout: 15000 });
+  await page.waitForSelector('.cc-status :text("Pick a figure")', { timeout: 15000 });
   // Placement is random, so a figure can be boxed in: try the side's figures until one can move.
-  const figures = page.locator(`.cc-fig.${side} :is(ellipse, rect)`);
+  const figures = page.locator(`.cc-fig.${side} image`);
   let moved = false;
   for (let i = 0; i < await figures.count() && !moved; i++) {
-    await figures.nth(i).click({ force: true });
-    moved = await page.waitForSelector('g.cc-tile.move', { timeout: 1000 }).then(() => true, () => false);
+    await tap(page, figures.nth(i));
+    const move = page.locator('.cc-actions button:has-text("Move")');
+    if (!(await move.count()) || (await move.isDisabled())) continue;
+    await move.click();
+    moved = await page.waitForSelector('.cc-tint.move', { timeout: 1000 }).then(() => true, () => false);
   }
   assert.ok(moved, `${side} has a figure that can move`);
-  await page.locator('g.cc-tile.move').first().click();
+  await tapSquare(page, 'move');
+  // A shot is previewed and confirmed in two taps; this one is cancelled, so nothing is fired.
+  const fire = page.locator('.cc-actions button:has-text("Fire")');
+  if (await fire.count() && !(await fire.isDisabled()) && await page.locator('.cc-tint.fire').count()) {
+    await fire.click();
+    await tapSquare(page, 'fire');
+    await page.waitForSelector('.cc-confirm button:has-text("Cancel")', { timeout: 2000 });
+    await page.click('.cc-confirm button:has-text("Cancel")');
+  }
   await page.waitForSelector('.cc-actions button:not([disabled]):has-text("Done")');
   await page.click('.cc-actions button:has-text("Done")');
   await page.waitForSelector('.cc-actions button:not([disabled]):has-text("End turn")');
@@ -91,7 +123,14 @@ try {
   assert.equal(await gp.locator('.cc-fig.green').count(), 0, 'guest sees no green before placing');
   assert.equal(await gp.locator('.cc-fig.brown').count(), 0, 'no brown figures during setup');
 
-  await hp.click('.cc-actions button:has-text("Place for me")');
+  // The host places all eight by tapping: pick the next figure from the tray, then tap a square in the back row.
+  for (let x = 0; x < 8; x++) {
+    await hp.locator('.cc-tray .cc-chip').first().click();
+    await tap(hp, hp.locator(`.cc-setup polygon.cc-tap[data-x="${x}"][data-y="9"]`));
+    await hp.waitForFunction(n => document.querySelectorAll('.cc-setup .cc-fig.green').length === n, x + 1, { timeout: 3000 });
+  }
+  assert.ok(await hp.locator('.cc-actions button.primary:has-text("Ready"):not([disabled])').count(), 'Ready is enabled after eight taps');
+  await hp.click('.cc-actions button:has-text("Ready")');
   await gp.click('.cc-actions button:has-text("Place for me")');
 
   // The battle starts; each side sees only its own figures plus what it can see.
@@ -117,8 +156,8 @@ try {
   // Two turns: green first or brown first, whoever is asked to move.
   let first = null;
   for (let i = 0; i < 150 && !first; i++) {
-    if (await hp.locator('.cc-status :text("Your turn")').count()) first = 'green';
-    else if (await gp.locator('.cc-status :text("Your turn")').count()) first = 'brown';
+    if (await hp.locator('.cc-status :text("Pick a figure")').count()) first = 'green';
+    else if (await gp.locator('.cc-status :text("Pick a figure")').count()) first = 'brown';
     else await hp.waitForTimeout(100);
   }
   assert.ok(first, 'one side is asked to move first');

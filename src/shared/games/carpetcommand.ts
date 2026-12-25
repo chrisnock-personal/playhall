@@ -174,7 +174,10 @@ export function refreshVision(s: CarpetState): void {
   }
 }
 
-/** Squares a unit can reach with `budget` points. Friends and seen enemies block; unseen enemies stop the walk. */
+/**
+ * Squares a unit can reach with `budget` points. Friends and seen enemies block. Unseen enemies are treated as
+ * absent, so the offered squares never reveal them; route() stops the walk before one and reveals it.
+ */
 function reach(s: CarpetState, side: Side, u: Unit, budget: number) {
   const seen = new Set(s.vis[side]);
   const block = new Set<number>();
@@ -194,7 +197,6 @@ function reach(s: CarpetState, side: Side, u: Unit, budget: number) {
     for (const [i, c] of cost) if (!done.has(i) && c < best) { best = c; here = i; }
     if (here < 0) break;
     done.add(here);
-    if (hidden.has(here) && here !== start) continue; // the walk stops before an unseen enemy
     const x = here % COLS, y = Math.floor(here / COLS);
     for (const [dx, dy] of DIRS) {
       const nx = x + dx, ny = y + dy;
@@ -336,8 +338,13 @@ function settle(s: CarpetState): void {
   if (!s.active && s.acted.length >= turnLimit(s)) advance(s);
 }
 
+const isPoint = (v: unknown): v is { x: number; y: number } =>
+  !!v && typeof v === 'object' && Number.isInteger((v as { x: unknown }).x) && Number.isInteger((v as { y: unknown }).y);
+
 function placeUnits(s: CarpetState, side: Side, spots: { kind: Kind; x: number; y: number }[]): string | null {
+  if (!Array.isArray(spots)) return 'Place all 8 figures';
   if (spots.length !== ROSTER.length) return 'Place all 8 figures';
+  if (!spots.every(p => !!p && typeof p === 'object' && (ROSTER as string[]).includes(p.kind))) return 'Each figure needs a valid kind';
   const want = [...ROSTER].sort().join(',');
   if ([...spots.map(p => p.kind)].sort().join(',') !== want) return 'The army is 3 Troopers, a Dasher, a Longshot, a Lobber, a Bulwark and a Patcher';
   const seen = new Set<number>();
@@ -373,6 +380,11 @@ function randomSpots(side: Side, ctx: GameContext): { kind: Kind; x: number; y: 
 }
 
 // ---------------------------------------------------------------- what each seat may see
+
+/** A figure id the viewer may know about: their own, or an enemy they see or that flashed for them. */
+function viewerMayKnow(s: CarpetState, viewer: Side, id: string): boolean {
+  return id.startsWith(`${viewer}-`) || s.vis[viewer].includes(id) || s.shown[viewer][id] !== undefined;
+}
 
 function viewFor(s: CarpetState, viewer: Side | null): CarpetView {
   const k = s.turnIndex;
@@ -417,9 +429,9 @@ function viewFor(s: CarpetState, viewer: Side | null): CarpetView {
       if (s.active && !isActive) continue;
       if (!isActive && (s.acted.includes(u.id) || s.acted.length >= turnLimit(s))) continue;
       const budget = isActive ? s.active!.left : STATS[u.kind].move;
-      const { cost, hidden } = reach(s, viewer, u, budget);
+      const { cost } = reach(s, viewer, u, budget);
       const moves = [...cost.entries()]
-        .filter(([i]) => i !== idx(u.x, u.y) && !hidden.has(i))
+        .filter(([i]) => i !== idx(u.x, u.y))
         .map(([i, c]) => ({ x: i % COLS, y: Math.floor(i / COLS), cost: c }));
       const shots: { x: number; y: number; lob: boolean }[] = [];
       const canFire = u.kind !== 'Patcher' && !(isActive && s.active!.fired) && !(u.kind === 'Longshot' && isActive && s.active!.moved);
@@ -453,8 +465,8 @@ function viewFor(s: CarpetState, viewer: Side | null): CarpetView {
     turnIndex: k,
     turnsEach: TURNS_EACH,
     limit: playing ? turnLimit(s) : 0,
-    acted: s.acted,
-    active: s.active,
+    acted: viewer === null ? s.acted : s.acted.filter(id => viewerMayKnow(s, viewer, id)),
+    active: viewer === null || s.active?.unit.startsWith(`${viewer}-`) ? s.active : null,
     units,
     options,
     terrain: TERRAIN,
@@ -526,6 +538,7 @@ export const carpetCommand: GameModule<CarpetState, CarpetConfig> = {
     const side = seat as Side;
     if (state.phase === 'over' || state.result) return { error: 'The game is over' };
     const a = raw as CarpetAction;
+    if (!a || typeof a !== 'object') return { error: 'Unknown move' };
     const s = structuredClone(state);
 
     if (a?.type === 'resign') {
@@ -551,6 +564,7 @@ export const carpetCommand: GameModule<CarpetState, CarpetConfig> = {
 
     switch (a?.type) {
       case 'move': {
+        if (typeof a.unit !== 'string' || !isPoint(a.to)) return { error: 'Pick a figure and a square' };
         const err = activate(s, side, a.unit);
         if (err) return { error: err };
         const act = s.active as Activation;
@@ -576,6 +590,7 @@ export const carpetCommand: GameModule<CarpetState, CarpetConfig> = {
         return { state: s };
       }
       case 'fire': {
+        if (typeof a.unit !== 'string' || !isPoint(a.at)) return { error: 'Pick a figure and a target square' };
         const err = activate(s, side, a.unit);
         if (err) return { error: err };
         const act = s.active as Activation;
@@ -604,6 +619,7 @@ export const carpetCommand: GameModule<CarpetState, CarpetConfig> = {
         return { state: s };
       }
       case 'heal': {
+        if (typeof a.unit !== 'string' || typeof a.target !== 'string') return { error: 'Pick a Patcher and a friend' };
         const err = activate(s, side, a.unit);
         if (err) return { error: err };
         const u = byId(s, a.unit) as Unit;
