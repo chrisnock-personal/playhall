@@ -1,0 +1,36 @@
+.cc-fig { pointer-events: none; } /* taps pass through figures to the square underneath */
+/* Carpet Command: the floor, the figures and the setup tray. Placeholder art; final art comes later. */
+.cc-stage, .cc-play, .cc-setup { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.cc-board-wrap { width: 100%; max-width: 640px; margin: 0 auto; }
+.cc-board { width: 100%; height: auto; display: block; background: #7f9cb5; border-radius: 10px; }
+.cc-tile polygon { fill: url(#none); fill: rgba(255, 255, 255, 0.06); stroke: #6b879f; stroke-width: 0.6; }
+.cc-tile.home polygon { fill: rgba(255, 230, 140, 0.18); }
+.cc-tile.move polygon { fill: rgba(120, 220, 140, 0.45); cursor: pointer; }
+.cc-tile.shot polygon { fill: rgba(240, 90, 80, 0.45); cursor: pointer; }
+.cc-tile.fog polygon { fill: rgba(10, 18, 30, 0.55); }
+.cc-tile.move.fog polygon, .cc-tile.shot.fog polygon { fill: rgba(120, 220, 140, 0.45); }
+.cc-tile g, .cc-tile { cursor: default; }
+.cc-fig .cc-letter { font: 700 10px system-ui, sans-serif; fill: #fff; paint-order: stroke; stroke: #1a1f26; stroke-width: 2px; }
+.cc-fig .cc-hp { font: 600 8px system-ui, sans-serif; fill: #fff; paint-order: stroke; stroke: #1a1f26; stroke-width: 2px; }
+.cc-fig.selected ellipse, .cc-fig.selected rect { stroke: #ffd65a; stroke-width: 2.5; }
+.cc-fig.last { opacity: 0.45; }
+.cc-fig.shown { opacity: 0.9; }
+.cc-book { fill: #2f5d7a; stroke: #1a1f26; stroke-width: 0.6; }
+.cc-block { fill: #d94b3c; stroke: #8f2b22; stroke-width: 0.6; }
+.cc-sock { fill: #4e9a8c; stroke: #2d6257; stroke-width: 0.6; }
+.cc-chip { margin: 2px; min-height: 44px; min-width: 44px; padding: 0 10px; border-radius: 22px; }
+.cc-chip.on { outline: 2px solid #ffd65a; }
+.cc-tray { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cc-actions button { min-height: 44px; padding: 0 14px; }
+.cc-hint { margin: 0; font-size: 0.95rem; }
+.cc-sel, .cc-preview { margin: 0; font-size: 0.95rem; }
+.cc-log { padding-left: 1.4em; margin: 0; }
+.cc-config { display: flex; flex-direction: column; gap: 6px; }
+.cc-toggle { display: inline-flex; gap: 4px; }
+.cc-toggle button { min-height: 44px; min-width: 64px; }
+.cc-toggle button[aria-pressed="true"] { outline: 2px solid #ffd65a; }
+@media (max-width: 480px) {
+  .cc-board { border-radius: 6px; }
+  .cc-actions button { flex: 1 1 120px; }
+}
