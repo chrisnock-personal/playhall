@@ -30,6 +30,7 @@ import { clueWords } from './cluewords';
 import { whatAmI } from './whatami';
 import { fillTheBlank } from './filltheblank';
 import { pong } from './pong';
+import { carpetCommand } from './carpetcommand';
 import { bountyBoard } from './bountyboard';
 import { BOTS } from '../bots';
 
@@ -67,6 +68,7 @@ export const GAMES: Record<string, GameModule<any, any>> = {
   [whatAmI.id]: whatAmI,
   [fillTheBlank.id]: fillTheBlank,
   [pong.id]: pong,
+  [carpetCommand.id]: carpetCommand,
   [bountyBoard.id]: bountyBoard,
 };
 
@@ -104,6 +106,7 @@ const GAME_META: Record<string, { category: string; tags: string[] }> = {
   realmduel: { category: 'Arcade', tags: ['strategy', 'fantasy'] },
   realmbattle: { category: 'Arcade', tags: ['strategy', 'fantasy', 'team'] },
   pong: { category: 'Arcade', tags: ['realtime', 'arcade'] },
+  carpetcommand: { category: 'Arcade', tags: ['strategy', 'fog'] },
   manormystery: { category: 'Story', tags: ['mystery', 'team'] },
 };
 

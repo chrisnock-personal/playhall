@@ -1,0 +1,26 @@
+/* Carpet Command: the floor, the figures and the setup tray. Art is the approved sprites and floor (carpetcommand-art/). */
+.cc-stage, .cc-play, .cc-setup { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.cc-board-wrap { width: 100%; max-width: 640px; margin: 0 auto; }
+.cc-board { display: block; width: 100%; height: auto; border-radius: 10px; }
+.cc-fig { pointer-events: none; }          /* taps pass through figures to the tap layer */
+.cc-fig.last { opacity: 0.45; }
+.cc-tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cc-legend { margin: 0; font-size: 0.85rem; opacity: 0.8; }
+.cc-chip { margin: 2px; min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 22px; }
+.cc-chip.on { outline: 2px solid #ffd65a; }
+.cc-tray { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cc-actions button { min-height: 44px; padding: 0 14px; }
+.cc-card { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+.cc-hint { margin: 0; font-size: 0.95rem; }
+.cc-preview { margin: 0; font-size: 0.95rem; }
+.cc-confirm { display: flex; flex-direction: column; gap: 8px; }
+.cc-log { padding-left: 1.4em; margin: 0; }
+.cc-config { display: flex; flex-direction: column; gap: 6px; }
+.cc-toggle { display: inline-flex; gap: 4px; }
+.cc-toggle button { min-height: 44px; min-width: 64px; }
+.cc-toggle button[aria-pressed="true"] { outline: 2px solid #ffd65a; }
+@media (max-width: 480px) {
+  .cc-board { border-radius: 6px; }
+  .cc-actions button { flex: 1 1 110px; }
+}

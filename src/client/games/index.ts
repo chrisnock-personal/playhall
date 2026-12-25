@@ -31,6 +31,7 @@ import { fillTheBlankClient } from './filltheblank';
 import { pongClient } from './pong';
 import { bountyBoardClient } from './bountyboard';
 import { landgrabClient } from './landgrab';
+import { carpetCommandClient } from './carpetcommand';
 
 export const GAME_CLIENTS: Record<string, GameClient> = {
   [chessClient.id]: chessClient,
@@ -65,6 +66,7 @@ export const GAME_CLIENTS: Record<string, GameClient> = {
   [pongClient.id]: pongClient,
   [bountyBoardClient.id]: bountyBoardClient,
   [landgrabClient.id]: landgrabClient,
+  [carpetCommandClient.id]: carpetCommandClient,
 };
 
 // Pictures for the rules (#57).
