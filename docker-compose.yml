@@ -1,7 +1,17 @@
 # Playhall: the app and its database. Copy .env.example to .env and fill it in.
 #   podman-compose up -d --build
+# Container logs: json-file keeps at most 4 x 50 MB (200 MB) per service, then
+# rotates. Docker's json-file driver has no age limit, so the 30-day log age
+# limit is not enforced by this file.
+x-container-logs: &container-logs
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "4"
+
 services:
   postgres:
+    logging: *container-logs
     image: docker.io/library/postgres:16-alpine
     environment:
       POSTGRES_DB: playhall
@@ -12,6 +22,7 @@ services:
     restart: unless-stopped
 
   app:
+    logging: *container-logs
     build:
       context: .
       dockerfile: Containerfile
@@ -48,6 +59,7 @@ services:
   # both in the firewall. LIVEKIT_NODE_IP is the address browsers reach this
   # machine on (its LAN or public IP).
   livekit:
+    logging: *container-logs
     image: docker.io/livekit/livekit-server:v1.13.11
     profiles: [media]
     environment:
