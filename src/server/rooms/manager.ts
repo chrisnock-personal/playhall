@@ -54,6 +54,7 @@ export class RoomManager {
   private rooms = new Map<string, Room>();
   private loading = new Map<string, Promise<Room | null>>();
   private saveTimers = new Map<string, NodeJS.Timeout>();
+  private retryDelay = new Map<string, number>();
   private idleTimers = new Map<string, NodeJS.Timeout>();
   private aliveTimer: NodeJS.Timeout;
   private sweepTimer: NodeJS.Timeout;
@@ -90,13 +91,15 @@ export class RoomManager {
 
   /** Shutting down: note every running game as alive now and save it, so the
    *  clocks pick up from here when the server is back. */
-  async flush(): Promise<void> {
+  async flush(): Promise<string[]> {
     clearInterval(this.aliveTimer);
     clearInterval(this.sweepTimer);
-    await Promise.all([...this.rooms.values()].map((room) => {
+    const failed: string[] = [];
+    await Promise.all([...this.rooms.values()].map(async (room) => {
       room.markAlive();
-      return this.saveNow(room.rec);
+      if (!(await this.saveNow(room.rec))) failed.push(room.rec.code);
     }));
+    return failed;
   }
 
   async get(code: string): Promise<Room | null> {
@@ -187,14 +190,33 @@ export class RoomManager {
     this.saveTimers.set(rec.id, setTimeout(() => { void this.saveNow(rec); }, SAVE_DELAY_MS));
   }
 
-  private async saveNow(rec: RoomRecord): Promise<void> {
+  /** Write the room's current state. Resolves true when it is stored. On a
+   *  failure it is retried with a back-off (#196) and resolves false. */
+  private async saveNow(rec: RoomRecord): Promise<boolean> {
     const pending = this.saveTimers.get(rec.id);
     if (pending) { clearTimeout(pending); this.saveTimers.delete(rec.id); }
-    await this.db.query(
-      `UPDATE rooms SET name = $2, host_id = $3, settings = $4, seats = $5, game = $6, password_hash = $7, banned = $8, table_camera = $9, updated_at = now() WHERE id = $1`,
-      [rec.id, rec.name, rec.hostId, JSON.stringify(rec.settings), JSON.stringify(rec.seats), JSON.stringify(rec.game), rec.passwordHash, JSON.stringify(rec.banned ?? []),
-        rec.tableCamera ? JSON.stringify(rec.tableCamera) : null],
-    ).catch((err) => console.error('[rooms] save failed:', err.message));
+    try {
+      await this.db.query(
+        `UPDATE rooms SET name = $2, host_id = $3, settings = $4, seats = $5, game = $6, password_hash = $7, banned = $8, table_camera = $9, updated_at = now() WHERE id = $1`,
+        [rec.id, rec.name, rec.hostId, JSON.stringify(rec.settings), JSON.stringify(rec.seats), JSON.stringify(rec.game), rec.passwordHash, JSON.stringify(rec.banned ?? []),
+          rec.tableCamera ? JSON.stringify(rec.tableCamera) : null],
+      );
+      this.retryDelay.delete(rec.id);
+      return true;
+    } catch (err) {
+      console.error('[rooms] save failed, will retry:', (err as Error).message);
+      this.scheduleRetry(rec);
+      return false;
+    }
+  }
+
+  /** A failed save is tried again after 1s, 2s, 4s... up to 30s. The retry
+   *  writes the room's latest state, so later changes are not lost. */
+  private scheduleRetry(rec: RoomRecord): void {
+    if (this.saveTimers.has(rec.id)) return;
+    const delay = Math.min(this.retryDelay.get(rec.id) ?? 1000, 30_000);
+    this.retryDelay.set(rec.id, delay * 2);
+    this.saveTimers.set(rec.id, setTimeout(() => { void this.saveNow(rec); }, delay));
   }
 
   /** Unload a room nobody has been in for a while (it reloads on demand). */
