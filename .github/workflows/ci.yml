@@ -94,6 +94,15 @@ jobs:
           ADMIN_USERNAME: smoke_admin
           ADMIN_PASSWORD: smoke-admin-pw
         run: node tests/tournaments-admin.mjs http://localhost:8450
+      - name: Browser test, a whole tournament
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        run: node tests/tournaments.mjs http://localhost:8450
+      - name: Browser test, reports, suspending an account and closing a room
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        env:
+          ADMIN_USERNAME: smoke_admin
+          ADMIN_PASSWORD: smoke-admin-pw
+        run: node tests/admin.mjs http://localhost:8450
       - name: Server log, if it failed
         if: failure()
         run: tail -50 server.log
