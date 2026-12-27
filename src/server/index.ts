@@ -108,8 +108,14 @@ async function main(): Promise<void> {
     console.log('[playhall] shutting down');
     if (front !== server) front.close();
     // Save running games first, so their clocks resume from now on restart.
-    rooms.flush().catch(() => {}).finally(() => server.close(() => db.end().then(() => process.exit(0))));
-    setTimeout(() => process.exit(0), 5000).unref();
+    // Exit 1 if any room could not be saved, so the failure shows up (#196).
+    let exitCode = 0;
+    rooms.flush()
+      .then((failed) => {
+        if (failed.length) { exitCode = 1; console.error(`[playhall] could not save ${failed.length} room(s): ${failed.join(', ')}`); }
+      }, () => { exitCode = 1; })
+      .finally(() => server.close(() => db.end().then(() => process.exit(exitCode))));
+    setTimeout(() => process.exit(exitCode), 5000).unref();
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
