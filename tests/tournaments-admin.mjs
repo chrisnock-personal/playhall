@@ -60,10 +60,12 @@ try {
   assert.equal(await startButton.isDisabled(), true, 'cannot start with fewer than two entries');
   if (out) await host.screenshot({ path: `${out}/tournament.png` });
 
-  // Platform settings: needs an admin account.
+  // Platform settings: needs an admin account. All pages share this profile,
+  // so the host's session would skip the sign-in form: sign the host out first.
   const adminUser = process.env.ADMIN_USERNAME;
   const adminPass = process.env.ADMIN_PASSWORD;
   if (adminUser && adminPass) {
+    await host.evaluate(() => localStorage.clear());
     const admin = await tab('/#/admin');
     await signIn(admin, adminUser, adminPass);
     await admin.goto(`${base}/#/admin`);
