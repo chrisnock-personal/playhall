@@ -73,7 +73,7 @@ export function Lobby({ session, onSignOut }: { session: Session; onSignOut(): v
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}
           {rooms === null ? <p className="muted">Loading rooms…</p> : shown.length === 0 ? (
-            <p className="empty">No rooms {filter === 'free' ? 'with free seats ' : ''}right now.{session.user.guest ? '' : ' Start one on the right.'}</p>
+            <p className="empty">No rooms {filter === 'free' ? 'with free seats ' : ''}right now.{session.user.guest ? '' : ' Start one with New room.'}</p>
           ) : (
             <div className="room-grid">
               {shown.map((r) => <RoomCard key={r.code} room={r} />)}

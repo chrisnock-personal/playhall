@@ -212,6 +212,30 @@ try {
     } else console.log(`skipped: remembering a second microphone (${engine} fakes only one)`);
   }
 
+  // First-run copy on phones (#191): the game field shows only the game's name,
+  // the practice button has its shorter text, and the empty-room hint no longer
+  // says "on the right".
+  const lp = await open({ token: host.token, user: host.user }, { width: 390, height: 844 });
+  await lp.goto(`${base}/#/`);
+  await lp.waitForSelector('.appbar');
+  const picker = lp.locator('.game-picker .combo-input');
+  await picker.click();
+  await picker.fill('Chess');
+  await picker.press('Enter');
+  await lp.waitForFunction(() => document.querySelector('.game-picker .combo-input')?.placeholder === 'Chess');
+  assert.equal(await picker.getAttribute('placeholder'), 'Chess', 'the game field shows only the game name');
+  const learn = lp.locator('.learn-btn');
+  if (await learn.count()) {
+    assert.equal((await learn.innerText()).trim(), 'Learn by playing: practice with a coach', 'the practice button has the shorter text');
+  } else console.log(`skipped: practice button text (${engine}: no practice button for this game)`);
+  const emptyHint = lp.locator('p.empty', { hasText: 'right now.' });
+  if (await emptyHint.count()) {
+    const hint = await emptyHint.innerText();
+    assert.ok(!hint.includes('on the right'), 'the empty-room hint does not say "on the right"');
+  } else console.log(`skipped: empty-room hint (${engine}: rooms are listed)`);
+  await shot(lp, 'lobby-phone');
+  await lp.close();
+
   console.log(`PASS (${engine}): a game on the real board, chat, layouts, room rules, a phone watcher, the result card, a private room, leaderboards and stats, and device settings`);
 } finally {
   await browser.close();
