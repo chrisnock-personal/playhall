@@ -225,6 +225,8 @@ try {
   }
   const sp2 = await open({ token: host.token, user: host.user });
   await sp2.goto(`${base}/#/settings`);
+  await sp2.waitForSelector('.settings-page h1');
+  await sp2.waitForSelector('.devices');
   await sp2.waitForSelector('#set-look select');
   await sp2.locator('#set-look select').selectOption('dark');
   assert.equal(await sp2.evaluate(() => document.documentElement.dataset.theme), 'dark', 'choosing dark on Settings applies the theme');
