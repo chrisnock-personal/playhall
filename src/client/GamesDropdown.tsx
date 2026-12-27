@@ -105,7 +105,7 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
           onFocus={() => setExpanded(true)} onKeyDown={onKeyDown}
           aria-expanded={expanded} aria-controls={listId} aria-activedescendant={activeId}
           aria-autocomplete="list" aria-labelledby={labelId} autoComplete="off"
-          placeholder={selected ? `Selected: ${selected.name} (type to search)` : 'Search games…'} />
+          placeholder={selected ? selected.name : 'Search games…'} />
         <span className="combo-icon" aria-hidden="true">⌕</span>
         <span className="combo-count" aria-live="polite">{expanded ? `${shown.length} of ${games.length + (all ? 1 : 0)}` : ''}</span>
         {expanded && (
@@ -146,7 +146,7 @@ export function GamesDropdown({ games, value, onChange, open, tierOf, onPractice
           )}
           {selected.bots && !locked && onPractice && (
             <button type="button" className="btn small learn-btn" disabled={busy} onClick={() => onPractice(selected.id)}>
-              Learn by playing: a practice game with a coach
+              Learn by playing: practice with a coach
             </button>
           )}
         </div>
