@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { syncedDraft } from './cluewordsConfig';
 import { ALL_CATEGORIES, CATEGORIES, CATEGORY_LABEL, MAX_PLAYERS, MIN_PLAYERS, QUESTION_MAX, type WhatAmIConfig, type WhatAmIView } from '../../shared/games/whatami';
 import type { GameClient, StageProps } from './types';
 import { GameActions, PlayerStrip } from '../kit/kit';
@@ -101,7 +102,8 @@ function LogTab({ snap }: StageProps) {
 function ConfigPicker({ value, onChange, disabled }: { value: unknown; onChange(v: unknown): void; disabled?: boolean }) {
   const c: WhatAmIConfig = { players: 4, category: 'mixed', adult: false, custom: [], ...(value as Partial<WhatAmIConfig> | null) };
   const [custom, setCustom] = useState(c.custom.join('\n'));
-  useEffect(() => { setCustom(c.custom.join('\n')); }, [c.custom]);
+  const focused = useRef(false);
+  useEffect(() => { setCustom((d) => syncedDraft(d, c.custom.join('\n'), focused.current)); }, [c.custom]);
   const setAdult = (adult: boolean) => onChange({
     ...c, adult,
     // Don't leave the picker showing an adult category that is switched off.
@@ -123,7 +125,9 @@ function ConfigPicker({ value, onChange, disabled }: { value: unknown; onChange(
       </label>
       <label className="field"><span>Your own words (optional)</span>
         <textarea value={custom} disabled={disabled} maxLength={2000} rows={3} placeholder="One word per line, or separated by commas"
-          onChange={(e) => { setCustom(e.target.value); onChange({ ...c, custom: e.target.value }); }} />
+          onFocus={() => { focused.current = true; }}
+          onChange={(e) => setCustom(e.target.value)}
+          onBlur={() => { focused.current = false; onChange({ ...c, custom }); }} />
         <span className="hint">Added to the built-in list, up to 60 words. Everyone sees each other's word but not their own.</span>
       </label>
     </>

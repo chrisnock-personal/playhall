@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { syncedDraft } from './cluewordsConfig';
 import {
   MAX_PLAYERS, MIN_PLAYERS, type FillBlankConfig, type FillBlankView,
 } from '../../shared/games/filltheblank';
@@ -82,7 +83,12 @@ function ConfigPicker({ value, onChange, disabled }: { value: unknown; onChange(
   const c = { players: 4, questions: [], answers: [], ...(value as Partial<FillBlankConfig> | null) } as FillBlankConfig;
   const [questions, setQuestions] = useState(asText(c.questions));
   const [answers, setAnswers] = useState(asText(c.answers));
-  useEffect(() => { setQuestions(asText(c.questions)); setAnswers(asText(c.answers)); }, [c.questions, c.answers]);
+  const focusedQ = useRef(false);
+  const focusedA = useRef(false);
+  useEffect(() => {
+    setQuestions((d) => syncedDraft(d, asText(c.questions), focusedQ.current));
+    setAnswers((d) => syncedDraft(d, asText(c.answers), focusedA.current));
+  }, [c.questions, c.answers]);
   return (
     <>
       <label className="field"><span>Players</span>
@@ -92,11 +98,15 @@ function ConfigPicker({ value, onChange, disabled }: { value: unknown; onChange(
       </label>
       <label className="field"><span>Your own question cards (optional)</span>
         <textarea value={questions} disabled={disabled} maxLength={4000} rows={3} placeholder={'One per line, with ___ for the blank'}
-          onChange={(e: FormEvent<HTMLTextAreaElement>) => { setQuestions(e.currentTarget.value); onChange({ ...c, questions: e.currentTarget.value }); }} />
+          onFocus={() => { focusedQ.current = true; }}
+          onChange={(e: FormEvent<HTMLTextAreaElement>) => setQuestions(e.currentTarget.value)}
+          onBlur={() => { focusedQ.current = false; onChange({ ...c, questions }); }} />
       </label>
       <label className="field"><span>Your own answer cards (optional)</span>
         <textarea value={answers} disabled={disabled} maxLength={4000} rows={3} placeholder="One per line, e.g. a rubber chicken"
-          onChange={(e: FormEvent<HTMLTextAreaElement>) => { setAnswers(e.currentTarget.value); onChange({ ...c, answers: e.currentTarget.value }); }} />
+          onFocus={() => { focusedA.current = true; }}
+          onChange={(e: FormEvent<HTMLTextAreaElement>) => setAnswers(e.currentTarget.value)}
+          onBlur={() => { focusedA.current = false; onChange({ ...c, answers }); }} />
       </label>
       <span className="hint">Your cards are added to our family deck, up to 80 of each. Watchers never see a player’s hand. No adult deck, bots or AI.</span>
     </>
