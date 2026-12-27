@@ -212,7 +212,30 @@ try {
     } else console.log(`skipped: remembering a second microphone (${engine} fakes only one)`);
   }
 
-  console.log(`PASS (${engine}): a game on the real board, chat, layouts, room rules, a phone watcher, the result card, a private room, leaderboards and stats, and device settings`);
+  // Top bar: no theme picker any more, at phone and desktop width. The theme
+  // is changed on Settings (Appearance), which applies and is remembered.
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    const tp = await open({ token: host.token, user: host.user }, viewport);
+    await tp.goto(`${base}/#/`);
+    await tp.waitForSelector('.appbar');
+    assert.equal(await tp.locator('.appbar .theme-picker').count(), 0, `no theme picker in the top bar at ${viewport.width}px`);
+    assert.ok(await tp.getByRole('button', { name: 'Sign out' }).isVisible(), `Sign out is visible in the top bar at ${viewport.width}px`);
+    assert.ok(await tp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${viewport.width}px`);
+    await shot(tp, `topbar-${viewport.width}`);
+  }
+  const sp2 = await open({ token: host.token, user: host.user });
+  await sp2.goto(`${base}/#/settings`);
+  await sp2.waitForSelector('#set-look select');
+  await sp2.locator('#set-look select').selectOption('dark');
+  assert.equal(await sp2.evaluate(() => document.documentElement.dataset.theme), 'dark', 'choosing dark on Settings applies the theme');
+  assert.equal(await sp2.evaluate(() => localStorage.getItem('playhall.theme')), 'dark', 'the Settings theme is remembered');
+  await sp2.locator('#set-look select').selectOption('light');
+  assert.equal(await sp2.evaluate(() => document.documentElement.dataset.theme), 'light', 'choosing light on Settings applies the theme');
+  await sp2.locator('#set-look select').selectOption('auto');
+  assert.equal(await sp2.evaluate(() => document.documentElement.dataset.theme), undefined, 'choosing system on Settings removes the override');
+  assert.deepEqual(errors, [], 'no errors in the browser (top bar and theme)');
+
+  console.log(`PASS (${engine}): a game on the real board, chat, layouts, room rules, a phone watcher, the result card, a private room, leaderboards and stats, device settings, and the top bar and theme on Settings`);
 } finally {
   await browser.close();
 }
