@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ClueWordsConfigPicker, customWordsText } from './cluewordsConfig';
+import { ClueWordsConfigPicker, customWordsText, syncedDraft } from './cluewordsConfig';
 import { PICTURE_FALLBACK, PICTURE_WORDS, pictureFor } from './cluewordsPictures';
 import { clueWords, wordsFor } from '../../shared/games/cluewords';
 
@@ -10,6 +10,12 @@ test('the host word field works with both parsed words and text being typed', ()
   assert.equal(customWordsText({ custom: ['CAT', 'SNOW WHITE'] }), 'CAT\nSNOW WHITE');
   assert.equal(customWordsText({ custom: 'CAT, DOG' }), 'CAT, DOG');
   assert.equal(customWordsText(null), '');
+});
+
+test('the word box keeps what the host is typing until it is left', () => {
+  // Typed commas and new lines must survive while focused; the room copy wins after blur.
+  assert.equal(syncedDraft('CAT,', 'CAT\nDOG', true), 'CAT,');
+  assert.equal(syncedDraft('CAT,', 'CAT\nDOG', false), 'CAT\nDOG');
 });
 
 test('the room config picker offers one word per line, up to 60', () => {
