@@ -42,7 +42,6 @@ export function AppBar({ session, onSignOut, active }: { session: Session; onSig
         ))}
       </nav>
       <div className="appbar-right">
-        <ThemePicker />
         <span className="muted hide-narrow">{session.user.name}{session.user.guest ? ' (guest)' : ''}</span>
         <Avatar name={session.user.name} id={session.user.id} size={34} />
         <button className="btn small" onClick={onSignOut}>Sign out</button>
