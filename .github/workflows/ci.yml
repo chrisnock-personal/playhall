@@ -81,6 +81,17 @@ jobs:
       - name: Browser test, WebKit
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: node tests/browser.mjs http://localhost:8450 webkit
+      # Tournaments, Platform settings (smoke_admin is an admin here) and a replay of the
+      # game the smoke run just finished (the latest game_results row).
+      - name: Find the latest finished game for the replay check
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        run: echo "REPLAY_GAME_ID=$(psql "$DATABASE_URL" -tAc 'SELECT id FROM game_results ORDER BY id DESC LIMIT 1')" >> "$GITHUB_ENV"
+      - name: Browser test, Tournaments, Platform settings and Replay
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        env:
+          ADMIN_USERNAME: smoke_admin
+          ADMIN_PASSWORD: smoke-admin-pw
+        run: node tests/tournaments-admin.mjs http://localhost:8450
       - name: Server log, if it failed
         if: failure()
         run: tail -50 server.log
