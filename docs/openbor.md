@@ -222,24 +222,27 @@ GStreamer plugins listed below.
   the X display number, e.g. 99 for `:99`), and the engine plays into it (SDL's
   PulseAudio driver, `PULSE_SINK` set). The capture reads that sink's monitor
   (`playhall_openbor_<N>.monitor`), so it records the game, never the default
-  input (usually the microphone). The sink is removed when the runner stops.
-  The sink is tagged with the runner's pid. A second runner on the same display
-  never removes a sink whose runner is still running: it refuses audio capture
-  instead. A same-name sink with no tag (loaded by hand, or by the first
-  version of the spike) is left alone too, because nothing says whether it is in
-  use: the runner refuses audio capture and prints the
-  `pactl unload-module <id>` command to run if the sink is stale. It removes a
-  same-name sink only when the runner that tagged it has stopped. An untagged
-  same-name sink that appears between the two looks (below) gets the same
-  message and command.
+  input (usually the microphone).
+
+  The sink is removed when the runner stops. The sink is tagged with the
+  runner's pid. A second runner on the same display never removes a sink whose
+  runner is still running: it refuses audio capture instead. A same-name sink
+  with no tag (loaded by hand, or by the first version of the spike) is left
+  alone too, because nothing says whether it is in use: the runner refuses
+  audio capture and prints the `pactl unload-module <id>` command to run if the
+  sink is stale. It removes a same-name sink only when the runner that tagged
+  it has stopped. An untagged same-name sink that appears between the two looks
+  (below) gets the same message and command.
+
   Two runners that start on one display at the same moment can both pass those
   checks before either has loaded a sink. After loading, each looks again: the
   runner whose sink module has the higher number unloads only its own module
   and refuses audio capture, and the other keeps the sink. (Xvfb refuses the
   second runner on the display anyway, so this only closes the short gap before
-  that.) The runner finds its own sink by the module that loaded it, so a second
-  sink with the same name is never picked, and it moves streams by the sink's
-  number, not its name.
+  that.) The runner finds its own sink by the module that loaded it, so a
+  second sink with the same name is never picked, and it moves streams by the
+  sink's number, not its name.
+
   SDL connects to the host's default sink by name and ignores `PULSE_SINK`, so
   on the host's own sound server the engine's first stream would start on the
   host's default output. By default (`OPENBOR_AUDIO_SERVER=private`) the runner
@@ -250,22 +253,26 @@ GStreamer plugins listed below.
   `pipewire`, `wireplumber` (profile `policy`, which has no sound card,
   Bluetooth or camera monitors) and `pipewire-pulse` in a private folder
   (`/tmp/phaud-XXXXXX`, mode 0700), with their runtime, config and state paths
-  all inside it. The server has one placeholder sink (`auto_null`); the runner
-  loads its null sink into it and makes it the default, so the engine's stream
-  starts on that sink from its first sample. Network speaker discovery (AirPlay)
-  is switched off, and the runner then checks the server's sink list and refuses
-  to use it if anything but the placeholder is there. WirePlumber's stream
-  memory lives in the private folder too, so the user's own settings are never
-  read or changed. Everything is stopped and the folder removed when the runner
-  stops. If the server or the sink can't be made, the runner refuses audio
-  capture: the engine is started on the silent driver, never on the host's
-  output. It needs `pipewire`, `wireplumber` and `pipewire-pulse` installed (a
-  host that only has PulseAudio can use `OPENBOR_AUDIO_SERVER=shared`).
-  A runner killed with SIGKILL cannot clean up: its three processes keep running
-  and its folder stays until the next runner starts. That one ends the processes
-  and removes the folder, but only when the runner named in the folder's `owner`
-  file is gone, so runners still going keep their sound. Don't clear
-  `/tmp/phaud-*` by hand: that would also take down live runners.
+  all inside it.
+
+  The server has one placeholder sink (`auto_null`); the runner loads its null
+  sink into it and makes it the default, so the engine's stream starts on that
+  sink from its first sample. Network speaker discovery (AirPlay) is switched
+  off, and the runner then checks the server's sink list and refuses to use it
+  if anything but the placeholder is there. WirePlumber's stream memory lives
+  in the private folder too, so the user's own settings are never read or
+  changed. Everything is stopped and the folder removed when the runner stops.
+
+  If the server or the sink can't be made, the runner refuses audio capture:
+  the engine is started on the silent driver, never on the host's output. It
+  needs `pipewire`, `wireplumber` and `pipewire-pulse` installed (a host that
+  only has PulseAudio can use `OPENBOR_AUDIO_SERVER=shared`).
+
+  A runner killed with SIGKILL cannot clean up: its three processes keep
+  running and its folder stays until the next runner starts. That one ends the
+  processes and removes the folder, but only when the runner named in the
+  folder's `owner` file is gone, so runners still going keep their sound. Don't
+  clear `/tmp/phaud-*` by hand: that would also take down live runners.
 - **`OPENBOR_AUDIO_SERVER=shared`** is the older way, for a host with no real
   outputs (or where the host's server is the one wanted): the runner's sink is
   loaded on the host's server, and the engine's stream is moved onto it. A
