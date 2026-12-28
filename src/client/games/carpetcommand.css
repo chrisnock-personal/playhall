@@ -24,3 +24,29 @@
   .cc-board { border-radius: 6px; }
   .cc-actions button { flex: 1 1 110px; }
 }
+
+/* Health pips: green when health is left, dark when gone. Knocked-out figures are greyed out. */
+.cc-pip { fill: rgba(0, 0, 0, 0.35); stroke: rgba(255, 255, 255, 0.6); stroke-width: 0.6; }
+.cc-pip.on { fill: #4cd964; }
+.cc-fig.out image { opacity: 0.35; filter: grayscale(1); }
+.cc-fig.out .cc-pip { opacity: 0.4; }
+
+/* Feedback: a hit flashes red with the damage rising off the figure; a shot is a dashed line from the shooter; a
+ * knock-out says Out where the figure fell. Each fades after about a second. */
+.cc-fx { pointer-events: none; }
+.cc-fx.hit { fill: rgba(230, 40, 40, 0.5); animation: cc-fade 1.2s ease-out forwards; }
+.cc-fx.dmg, .cc-fx.out { fill: #ff7a7a; font-weight: 700; paint-order: stroke; stroke: #1b2330; stroke-width: 3px; animation: cc-rise 1.3s ease-out forwards; }
+.cc-fx.shot { stroke: #ffd65a; stroke-width: 2.5; stroke-dasharray: 6 4; animation: cc-fade 1s ease-out forwards; }
+.cc-fx.flash { fill: rgba(255, 246, 176, 0.85); transform-box: fill-box; transform-origin: center; animation: cc-pop 0.6s ease-out forwards; }
+@keyframes cc-fade { from { opacity: 1; } to { opacity: 0; } }
+@keyframes cc-rise { 0% { opacity: 1; transform: translateY(0); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+@keyframes cc-pop { 0% { opacity: 1; transform: scale(0.4); } 100% { opacity: 0; transform: scale(1.6); } }
+@media (prefers-reduced-motion: reduce) {
+  .cc-fx { animation: none !important; }
+  .cc-fx.dmg, .cc-fx.out { opacity: 1; }
+}
+
+/* On a phone the confirm card (Fire / Lob / Heal) stays on screen under the board, so the button never needs a scroll. */
+@media (max-width: 480px) {
+  .cc-confirm { position: sticky; bottom: 0; z-index: 2; padding: 8px; border-radius: 10px; background: #1d2633; box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35); }
+}

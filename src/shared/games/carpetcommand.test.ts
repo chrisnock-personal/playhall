@@ -278,3 +278,14 @@ test('malformed actions come back as errors, not exceptions', () => {
     assert.ok('error' in r, `should refuse ${JSON.stringify(a)}`);
   }
 });
+
+test('repeated hits remove a figure: two shots from two Troopers knock out a Trooper (4 health, 2 damage each)', () => {
+  const s = scene(false, [['t', 'Trooper', 0, 6], ['u', 'Trooper', 1, 6]], [['b', 'Trooper', 0, 3]]);
+  const first = ok(act(s, 'green', { type: 'fire', unit: 'green-t', at: { x: 0, y: 3 } }));
+  assert.equal(byId(first, 'brown-b').hp, 2, 'first hit leaves 2 health');
+  const second = ok(act(first, 'green', { type: 'fire', unit: 'green-u', at: { x: 0, y: 3 } }));
+  assert.equal(byId(second, 'brown-b').hp, 0, 'second hit knocks it out');
+  const v = view(second, 'green');
+  assert.ok(v.units.some(u => u.id === 'brown-b' && u.mark === 'out'), 'the attacker sees the knock-out');
+  assert.equal(second.log.filter(l => l.text.includes('is out')).length, 1, 'one knock-out line');
+});

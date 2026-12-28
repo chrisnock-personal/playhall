@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
 import {
   clearLine, COLS, ROWS, ROSTER, STATS,
   type CarpetView, type Kind, type Side, type ViewUnit,
@@ -6,6 +6,7 @@ import {
 import type { GameClient, StageProps } from './types';
 import { GameActions, PlayerStrip } from '../kit/kit';
 import { BoardDefs, Cells, figureBox, FOG, Floor, geo, Obstacles, type Geo } from './carpetcommand-art/board';
+import { diffFx, type Fx, type PendingShot } from './carpetcommand-fx';
 import './carpetcommand.css';
 
 // The board is drawn with the approved mock art (see carpetcommand-art/). Taps: each square takes a tap, and each
@@ -45,18 +46,43 @@ function BoardFrame({ label, children }: { label: string; children: (g: Geo) => 
   );
 }
 
-/** A figure: its sprite, plus a ring when selected or when it was just revealed (dashed). */
-function FigureSvg({ g, kind, side, x, y, mark, selected }: {
-  g: Geo; kind: Kind; side: Side; x: number; y: number; mark?: string; selected?: boolean;
+/** A figure: its sprite, health pips when its health is known (one per point of its maximum), and a ring when
+ *  selected or just revealed (dashed). A knocked-out figure (mark out) is drawn greyed. */
+function FigureSvg({ g, kind, side, x, y, mark, selected, hp, max }: {
+  g: Geo; kind: Kind; side: Side; x: number; y: number; mark?: string; selected?: boolean; hp?: number | null; max?: number;
 }) {
   const b = figureBox(g, x, y, kind, side);
+  const r = Math.max(1.8, g.tw * 0.07), gap = r * 1.6;
+  const pipX = (i: number) => b.cx - ((max ?? 0) - 1) * gap / 2 + i * gap;
   return (
     <g className={`cc-fig ${side}${mark ? ` ${mark}` : ''}${selected ? ' selected' : ''}`}>
       {selected && <ellipse cx={b.cx} cy={b.cy} rx={g.tw * 0.55} ry={g.th * 0.55} fill="none" stroke="#f0a53c" strokeWidth={3} />}
       {mark === 'shown' && <ellipse cx={b.cx} cy={b.cy} rx={g.tw * 0.6} ry={g.th * 0.6} fill="none" stroke="#f0a53c" strokeWidth={2} strokeDasharray="5 3" />}
       <image href={b.src} x={b.x} y={b.y} width={b.w} height={b.h} />
+      {hp !== null && hp !== undefined && max ? Array.from({ length: max }, (_, i) => (
+        <circle key={i} className={`cc-pip${i < hp ? ' on' : ''}`} cx={pipX(i)} cy={b.y - r * 1.5} r={r} />
+      )) : null}
     </g>
   );
+}
+
+/** Feedback for a shot, a hit, a knock-out or a muzzle flash (see carpetcommand-fx.ts). Fades on its own. */
+function FxSvg({ g, f }: { g: Geo; f: Fx }) {
+  const at = (x: number, y: number) => g.P(x + 0.5, y + 0.5);
+  const p = at(f.x, f.y);
+  const fs = Math.max(10, g.tw * 0.42);
+  if (f.kind === 'shot' && f.fromX !== undefined && f.fromY !== undefined) {
+    const a = at(f.fromX, f.fromY);
+    return <line className="cc-fx shot" x1={a.x} y1={a.y} x2={p.x} y2={p.y} />;
+  }
+  if (f.kind === 'flash') return <circle className="cc-fx flash" cx={p.x} cy={p.y} r={g.tw * 0.4} />;
+  if (f.kind === 'hit') return (
+    <g>
+      <ellipse className="cc-fx hit" cx={p.x} cy={p.y} rx={g.tw * 0.5} ry={g.th * 0.5} />
+      <text className="cc-fx dmg" x={p.x} y={p.y - g.figH} fontSize={fs} textAnchor="middle">-{f.dmg}</text>
+    </g>
+  );
+  return <text className="cc-fx out" x={p.x} y={p.y} fontSize={fs} textAnchor="middle">Out</text>;
 }
 
 /** Taps: a transparent diamond on every square, and a tap circle over each figure (at least 22 px radius). */
@@ -213,6 +239,20 @@ function Play({ view, send }: { view: CarpetView; send: StageProps['send'] }) {
   const active = view.active;
   const canFire = !!selected && selected.kind !== 'Patcher';
 
+  const [fx, setFx] = useState<Fx[]>([]);
+  const prevView = useRef<CarpetView | null>(null);
+  const pendingShot = useRef<PendingShot | null>(null);
+  // Each new view: work out what happened (hits, knock-outs, shots) and let it fade after a moment.
+  useEffect(() => {
+    const fresh = diffFx(prevView.current, view, pendingShot.current);
+    prevView.current = view;
+    pendingShot.current = null;
+    if (!fresh.length) return;
+    setFx(cur => [...cur, ...fresh]);
+    const ids = new Set(fresh.map(f => f.id));
+    setTimeout(() => setFx(cur => cur.filter(f => !ids.has(f.id))), 1400);
+  }, [view]);
+
   const pick = (id: string | null) => { setSel(id); setMode(null); setAim(null); };
   const chooseMode = (m: Mode) => { setMode(mode === m ? null : m); setAim(null); };
   const done = () => { send({ t: 'act', action: { type: 'done' } }); setMode(null); setAim(null); };
@@ -237,6 +277,7 @@ function Play({ view, send }: { view: CarpetView; send: StageProps['send'] }) {
       const t = view.units.find(u => u.x === aim.x && u.y === aim.y && u.mark === 'own');
       if (t) send({ t: 'act', action: { type: 'heal', unit: selected.id, target: t.id } });
     } else {
+      pendingShot.current = { from: { x: selected.x as number, y: selected.y as number }, to: aim };
       send({ t: 'act', action: { type: 'fire', unit: selected.id, at: aim } });
     }
     setAim(null);
@@ -272,43 +313,18 @@ function Play({ view, send }: { view: CarpetView; send: StageProps['send'] }) {
               <Cells g={g} cells={fog} name="fog" />
               {drawn.map(u => (
                 <FigureSvg key={u.id} g={g} kind={u.kind} side={u.side} x={u.x as number} y={u.y as number}
-                  mark={u.mark === 'last' ? 'last' : u.mark === 'shown' ? 'shown' : undefined} selected={u.id === sel} />
+                  mark={u.mark === 'last' ? 'last' : u.mark === 'shown' ? 'shown' : u.mark === 'out' ? 'out' : undefined}
+                  selected={u.id === sel} hp={u.hp} max={u.max} />
               ))}
               {aim && <Cells g={g} cells={[{ c: aim.x, r: aim.y, stroke: '#ffd65a' }]} />}
-              <TapLayer g={g} onTap={onSquare} figures={drawn.map(u => ({ x: u.x as number, y: u.y as number, kind: u.kind, side: u.side }))}
+              {fx.map(f => <FxSvg key={f.id} g={g} f={f} />)}
+              <TapLayer g={g} onTap={onSquare} figures={drawn.filter(u => u.mark !== 'out').map(u => ({ x: u.x as number, y: u.y as number, kind: u.kind, side: u.side }))}
                 priority={[...(mode === 'move' ? moveSet : mode === 'fire' ? shotSet : mode === 'heal' ? healSet : [])].map(k => { const [x, y] = k.split(',').map(Number); return { x, y }; })} />
             </>
           );
         }}
       </BoardFrame>
-      <p className="cc-legend">Green: round base. Brown: square base. Dashed ring: just revealed.</p>
-      <div className="cc-status">
-        {view.result
-          ? <p className="cc-hint">Game over: {view.result.reason}.</p>
-          : view.phase === 'setup' || !view.turn
-            ? <p className="cc-hint">Waiting for the other side to place.</p>
-            : <p className="cc-hint">{myTurn
-              ? (active ? 'Finish the figure you are moving (Done).' : `Pick a figure (${view.limit - view.acted.length} left).`)
-              : `${TEAM_NAME[view.turn]} to move.`}</p>}
-        {selected ? (
-          <div className="cc-card">
-            <strong>{selected.kind}</strong>
-            <span>Health {selected.hp}/{selected.max} · Move {STATS[selected.kind].move} · Range {STATS[selected.kind].minRange > 1 ? `${STATS[selected.kind].minRange}–` : ''}{STATS[selected.kind].range} · Sight {STATS[selected.kind].sight}</span>
-          </div>
-        ) : <p className="cc-hint">Tap one of your figures to see its stats.</p>}
-        {selected && (
-          <div className="cc-actions">
-            <button disabled={!myTurn || moveSet.size === 0} className={mode === 'move' ? 'primary' : undefined} onClick={() => chooseMode('move')}>Move</button>
-            {canFire && selected.kind !== 'Patcher' && (
-              <button disabled={!myTurn || shotSet.size === 0} className={mode === 'fire' ? 'primary' : undefined} onClick={() => chooseMode('fire')}>Fire</button>
-            )}
-            {selected.kind === 'Patcher' && (
-              <button disabled={!myTurn || healTargets.length === 0} className={mode === 'heal' ? 'primary' : undefined} onClick={() => chooseMode('heal')}>Heal</button>
-            )}
-            <button disabled={!myTurn || !active} onClick={done}>Done</button>
-          </div>
-        )}
-        {aim && mode && (
+      {aim && mode && (
           <div className="cc-confirm">
             {pv && (
               <p className="cc-preview">Range {pv.d}{pv.inRange ? '' : ' (out of range)'} · sight {pv.line ? 'clear' : 'blocked by a book'} · hits for {pv.dmg}{pv.cover ? ' (cover)' : ''}, leaves {pv.left}</p>
@@ -326,6 +342,33 @@ function Play({ view, send }: { view: CarpetView; send: StageProps['send'] }) {
             </div>
           </div>
         )}
+      <p className="cc-legend">Green: round base. Brown: square base. Dashed ring: just revealed. Pips: health left.</p>
+    <div className="cc-status">
+      {view.result
+        ? <p className="cc-hint">Game over: {view.result.reason}.</p>
+        : view.phase === 'setup' || !view.turn
+          ? <p className="cc-hint">Waiting for the other side to place.</p>
+          : <p className="cc-hint">{myTurn
+            ? (active ? 'Finish the figure you are moving (Done).' : `Pick a figure (${view.limit - view.acted.length} left).`)
+            : `${TEAM_NAME[view.turn]} to move.`}</p>}
+      {selected ? (
+        <div className="cc-card">
+          <strong>{selected.kind}</strong>
+          <span>Health {selected.hp}/{selected.max} · Move {STATS[selected.kind].move} · Range {STATS[selected.kind].minRange > 1 ? `${STATS[selected.kind].minRange}–` : ''}{STATS[selected.kind].range} · Sight {STATS[selected.kind].sight}</span>
+        </div>
+      ) : <p className="cc-hint">Tap one of your figures to see its stats.</p>}
+      {selected && (
+        <div className="cc-actions">
+          <button disabled={!myTurn || moveSet.size === 0} className={mode === 'move' ? 'primary' : undefined} onClick={() => chooseMode('move')}>Move</button>
+          {canFire && selected.kind !== 'Patcher' && (
+            <button disabled={!myTurn || shotSet.size === 0} className={mode === 'fire' ? 'primary' : undefined} onClick={() => chooseMode('fire')}>Fire</button>
+          )}
+          {selected.kind === 'Patcher' && (
+            <button disabled={!myTurn || healTargets.length === 0} className={mode === 'heal' ? 'primary' : undefined} onClick={() => chooseMode('heal')}>Heal</button>
+          )}
+          <button disabled={!myTurn || !active} onClick={done}>Done</button>
+        </div>
+      )}
         {outFoes.length > 0 && <p className="cc-hint">Enemy out: {outFoes.join(', ')}</p>}
         <div className="cc-actions">
           <button disabled={!myTurn || !!active} onClick={() => { send({ t: 'act', action: { type: 'endTurn' } }); setSel(null); setMode(null); setAim(null); }}>End turn</button>
