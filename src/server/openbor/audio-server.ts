@@ -127,10 +127,24 @@ function belongsTo(dir: string, pid: number): boolean {
   }
 }
 
+// The three programs a runner's own server is made of. The sweep ends only these, by name too.
+const SERVER_COMMANDS = new Set(['pipewire', 'wireplumber', 'pipewire-pulse']);
+
+/** The program name of a process (/proc comm), or null if it can't be read. */
+function commandOf(pid: number): string | null {
+  try {
+    return fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Ends the servers that killed runners left in baseDir and removes their
  * folders. A folder is left alone if its runner is alive, if it has no readable
- * `owner` file, or if it is another user's. Returns the folders removed.
+ * `owner` file, or if it is another user's. In a dead runner's folder only the
+ * three server programs are ended; anything else listed there is left running.
+ * Returns the folders removed.
  */
 export function removeStaleServers(baseDir = '/tmp'): string[] {
   const removed: string[] = [];
@@ -149,7 +163,7 @@ export function removeStaleServers(baseDir = '/tmp'): string[] {
       const pidsFile = path.join(dir, 'pids');
       const pids = fs.existsSync(pidsFile) ? fs.readFileSync(pidsFile, 'utf8').split('\n') : [];
       for (const pid of pids.filter((line) => /^[1-9]\d*$/.test(line)).map(Number)) {
-        if (belongsTo(dir, pid)) process.kill(pid, 'SIGKILL');
+        if (belongsTo(dir, pid) && SERVER_COMMANDS.has(commandOf(pid) ?? '')) process.kill(pid, 'SIGKILL');
       }
       fs.rmSync(dir, { recursive: true, force: true });
       removed.push(dir);

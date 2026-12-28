@@ -16,6 +16,8 @@ COPY migrations ./migrations
 COPY data ./data
 # Upgrade the Alpine packages (busybox, ssl_client), and drop npm: the app never runs it at run time.
 RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+# The OpenBOR spike's private sound server (audio-server.ts) runs these; setpriv ends its processes with the runner.
+RUN apk add --no-cache pipewire wireplumber pipewire-pulse pulseaudio-utils util-linux-misc
 # The certificate lives here (a volume), made on first start.
 RUN mkdir -p /app/certs && chown node:node /app/certs
 USER node
