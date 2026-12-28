@@ -37,6 +37,7 @@ const contextOptions = engine === 'webkit' ? { permissions: ['camera', 'micropho
 const browser = await launchMuted(engine, LAUNCH[engine]);
 console.log(`browser: ${engine} ${browser.version()}`);
 const errors = [];
+let firePreviews = 0; // turns where a shot was previewed and the Fire button was checked on screen
 const PHONE = { width: 390, height: 844 };
 
 async function open(session, viewport = PHONE) {
@@ -71,10 +72,33 @@ async function tapSquare(page, name) {
   assert.fail(`no free ${name} square to tap`);
 }
 
+/** The Fire button must be on screen without scrolling (the card is pinned under the board on a phone). */
+async function checkFireOnScreen(page, name) {
+  const vp = page.viewportSize();
+  const confirm = await page.locator('.cc-confirm button.primary').boundingBox();
+  assert.ok(confirm && confirm.y >= 0 && confirm.y + confirm.height <= vp.height, `${name}: the Fire button is on screen (${JSON.stringify(confirm)} in ${vp.height} px)`);
+  firePreviews++;
+}
+
 async function takeTurn(page, side, name) {
   await page.waitForSelector('.cc-status :text("Pick a figure")', { timeout: 15000 });
   // Placement is random, so a figure can be boxed in: try the side's figures until one can move.
   const figures = page.locator(`.cc-fig.${side} image`);
+  // Preview a shot first, on any figure with a target (nothing is fired: the preview is cancelled). The Fire button
+  // must sit on screen without a scroll, so the check runs as soon as there is a target.
+  let previewed = false;
+  for (let i = 0; i < await figures.count() && !previewed; i++) {
+    await tap(page, figures.nth(i));
+    const fireBtn = page.locator('.cc-actions button:has-text("Fire")');
+    if (!(await fireBtn.count()) || (await fireBtn.isDisabled())) continue;
+    await fireBtn.click();
+    if (!(await page.locator('.cc-tint.fire').count())) { await fireBtn.click(); continue; }
+    await tapSquare(page, 'fire');
+    await page.waitForSelector('.cc-confirm button:has-text("Cancel")', { timeout: 2000 });
+    await checkFireOnScreen(page, name);
+    await page.click('.cc-confirm button:has-text("Cancel")');
+    previewed = true;
+  }
   let moved = false;
   for (let i = 0; i < await figures.count() && !moved; i++) {
     await tap(page, figures.nth(i));
@@ -91,6 +115,7 @@ async function takeTurn(page, side, name) {
     await fire.click();
     await tapSquare(page, 'fire');
     await page.waitForSelector('.cc-confirm button:has-text("Cancel")', { timeout: 2000 });
+    await checkFireOnScreen(page, name);
     await page.click('.cc-confirm button:has-text("Cancel")');
   }
   await page.waitForSelector('.cc-actions button:not([disabled]):has-text("Done")');
@@ -140,6 +165,9 @@ try {
   assert.ok(hostSees < 8, 'at the start the host cannot see all eight brown figures');
   const greenCount = await hp.locator('.cc-fig.green').count();
   assert.equal(greenCount, 8, 'the host sees its eight figures');
+  // Health pips: one per point of maximum health, all full at the start (3 Troopers at 4, Dasher 3, Longshot 3, Lobber 4, Bulwark 7, Patcher 3 = 32).
+  assert.equal(await hp.locator('.cc-fig.green .cc-pip').count(), 32, 'the host sees 32 health pips for its eight figures');
+  assert.equal(await hp.locator('.cc-fig.green .cc-pip.on').count(), 32, 'every pip starts full');
 
   // A watcher on a phone sees every figure.
   const wp = await open(null);
@@ -169,8 +197,18 @@ try {
   // The watcher still sees all sixteen after the moves.
   await wp.waitForFunction(() => document.querySelectorAll('.cc-fig').length === 16, null, { timeout: 15000 });
 
+  // Desktop width: the host's board draws the same figures and pips, with no sideways scroll.
+  const dp = await open({ token: host.token, user: host.user }, { width: 1280, height: 800 });
+  await dp.goto(`${base}/#/r/${room.code}`);
+  await dp.waitForSelector('.cc-play', { timeout: 15000 });
+  await dp.waitForFunction(() => document.querySelectorAll('.cc-fig.green .cc-pip').length === 32, null, { timeout: 15000 });
+  const desktopSideways = await dp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(desktopSideways <= 1, `desktop page scrolls sideways by ${desktopSideways}px`);
+  await shot(dp, 'cc-desktop');
+
   assert.deepEqual(errors, [], `page errors:\n${errors.join('\n')}`);
-  console.log('carpet command: setup secret, battle started, two turns, watcher sees 16, no sideways scroll, no page errors');
+  console.log(`fire previews checked on screen: ${firePreviews}`);
+  console.log('carpet command: setup secret, battle started, pips shown, fire button on screen, two turns, watcher sees 16, phone and desktop checked, no page errors');
 } finally {
   await browser.close();
 }
