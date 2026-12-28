@@ -44,6 +44,9 @@ services:
       # Transcripts: an existing whisper.cpp server (empty = none); TRANSCRIPTS=off disables them.
       WHISPER_URL: ${WHISPER_URL:-}
       TRANSCRIPTS: ${TRANSCRIPTS:-}
+      # Closed-room chat retention: age (days) and size cap (MB, 0 = off). Empty = the code default (365 / 2048).
+      CHAT_MAX_DAYS: ${CHAT_MAX_DAYS:-}
+      CHAT_MAX_MB: ${CHAT_MAX_MB:-}
     volumes:
       - playhall-certs:/app/certs
     ports:
