@@ -242,9 +242,12 @@ function Play({ view, send }: { view: CarpetView; send: StageProps['send'] }) {
   const [fx, setFx] = useState<Fx[]>([]);
   const prevView = useRef<CarpetView | null>(null);
   const pendingShot = useRef<PendingShot | null>(null);
+  const pendingAt = useRef(0);
   // Each new view: work out what happened (hits, knock-outs, shots) and let it fade after a moment.
+  // A fired shot only claims the next view for a few seconds, so a rejected shot cannot draw a stale line later.
   useEffect(() => {
-    const fresh = diffFx(prevView.current, view, pendingShot.current);
+    const live = Date.now() - pendingAt.current < 4000 ? pendingShot.current : null;
+    const fresh = diffFx(prevView.current, view, live);
     prevView.current = view;
     pendingShot.current = null;
     if (!fresh.length) return;
@@ -259,16 +262,19 @@ function Play({ view, send }: { view: CarpetView; send: StageProps['send'] }) {
 
   const onSquare = (x: number, y: number) => {
     const key = `${x},${y}`;
+    // A square the current mode can target wins over picking a figure there: a Lobber's mortar can land on a friend,
+    // and a Patcher heals a friend standing on a target square.
+    if (myTurn && selected) {
+      if (mode === 'move' && moveSet.has(key)) {
+        send({ t: 'act', action: { type: 'move', unit: selected.id, to: { x, y } } });
+        setMode(null);
+        return;
+      }
+      if (mode === 'fire' && shotSet.has(key)) { setAim({ x, y }); return; }
+      if (mode === 'heal' && healSet.has(key)) { setAim({ x, y }); return; }
+    }
     const here = view.units.find(u => u.hp !== null && u.hp > 0 && u.x === x && u.y === y);
     if (here && here.mark === 'own') { pick(here.id); return; }
-    if (!myTurn || !selected) return;
-    if (mode === 'move' && moveSet.has(key)) {
-      send({ t: 'act', action: { type: 'move', unit: selected.id, to: { x, y } } });
-      setMode(null);
-      return;
-    }
-    if (mode === 'fire' && shotSet.has(key)) { setAim({ x, y }); return; }
-    if (mode === 'heal' && healSet.has(key)) { setAim({ x, y }); return; }
   };
 
   const confirm = () => {
@@ -278,6 +284,7 @@ function Play({ view, send }: { view: CarpetView; send: StageProps['send'] }) {
       if (t) send({ t: 'act', action: { type: 'heal', unit: selected.id, target: t.id } });
     } else {
       pendingShot.current = { from: { x: selected.x as number, y: selected.y as number }, to: aim };
+      pendingAt.current = Date.now();
       send({ t: 'act', action: { type: 'fire', unit: selected.id, at: aim } });
     }
     setAim(null);
