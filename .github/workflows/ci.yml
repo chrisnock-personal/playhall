@@ -103,6 +103,9 @@ jobs:
           ADMIN_USERNAME: smoke_admin
           ADMIN_PASSWORD: smoke-admin-pw
         run: node tests/admin.mjs http://localhost:8450
+      - name: Browser test, main screens at phone and desktop widths
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        run: node tests/screens.mjs http://localhost:8450 chromium
       # Replacing the certificate needs HTTPS, so a second server with TLS on and
       # its own throwaway certificate folder.
       - name: Browser test, replacing the HTTPS certificate
