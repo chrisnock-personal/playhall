@@ -38,7 +38,7 @@ seats, rules and board; the room around it stays the same.
 | Casino and hall | Bingo, Roulette, Craps |
 | Words and talking | Letterworks (crossword tiles), Clue Words (5×5 team word game), What Am I? (3-8 players), Fill the Blank (3-8 players) |
 | Mystery and guessing | Manor Mystery (country-house murder), Ship2Shore (WW2 hidden roles, 5-11 players), Who Dat? (guess the face, two players) |
-| Real time | Pong (two paddles, the server runs the ball) |
+| Real time | Paddle Duel (two paddles, the server runs the ball) |
 
 There is also the **camera table**, for any real board game on your own table.
 
@@ -326,6 +326,7 @@ node scripts/smoke.mjs http://localhost:8450   # end-to-end check against a runn
 node tests/browser.mjs http://localhost:8450   # the same in a real browser (Playwright)
 node tests/browser.mjs http://localhost:8450 firefox   # or webkit (npx playwright install firefox webkit)
 node tests/wordboxes.mjs http://localhost:8450   # the "your own words" boxes send on leaving them
+node tests/paddle-duel.mjs http://localhost:8450   # Paddle Duel (stored as pong) named on the lobby, room and leaderboard screens
 node tests/turn-notify.mjs http://localhost:8450   # the "notify me when it is my turn" setting, at phone and desktop widths
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/voice.mjs https://localhost:8450   # voice, fake mics (needs LiveKit)
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/video.mjs https://localhost:8450   # video, fake cameras (needs LiveKit)

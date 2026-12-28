@@ -68,6 +68,9 @@ jobs:
       - name: Browser test, word boxes in Room rules
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: node tests/wordboxes.mjs http://localhost:8450 chromium
+      - name: Paddle Duel names on the lobby, room and leaderboard screens (#215)
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        run: node tests/paddle-duel.mjs http://localhost:8450
       - name: Browser test, Carpet Command (two players and a watcher on phone sizes)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: node tests/carpetcommand.mjs http://localhost:8450 chromium

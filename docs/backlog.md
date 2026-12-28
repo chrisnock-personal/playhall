@@ -105,13 +105,13 @@ A host (or admin) runs a tournament for one game:
 
 The fifth game type in [design.md](design.md#game-types): games the server
 runs on a tick rather than turn by turn, with inputs from the players'
-browsers and the state streamed back. **Pong is in** (`src/shared/games/pong.ts`):
+browsers and the state streamed back. **Paddle Duel (was Pong, #215) is in** (`src/shared/games/pong.ts`):
 two paddles, held up/down input, a server-owned ball, first to 3–15 points,
 and the usual live or delayed watcher views. Either seat can be a computer
 player with gentle, fair or strong aim (#105).
 
 Still open for real-time games:
-- The room saves and broadcasts every tick, so Pong runs at 10 Hz. A faster
+- The room saves and broadcasts every tick, so Paddle Duel runs at 10 Hz. A faster
   tick (and smoother interpolation on the client) needs a broadcast path that
   doesn't write the whole state to the database each frame.
 - Delayed watchers keep 1000 snapshots, about 100 seconds at 10 Hz: a longer
