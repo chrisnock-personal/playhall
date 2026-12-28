@@ -265,6 +265,15 @@ export function youWon(snap: RoomSnapshot): boolean {
   return mine?.outcome === 'win';
 }
 
+/** Has it just become your turn? True only on the change into your turn
+ *  (not while it stays yours, and never for a watcher). Shared by the turn
+ *  sound and the opt-in turn notification, so both agree. */
+export function becameMyTurn(prev: RoomSnapshot, next: RoomSnapshot): boolean {
+  const seat = next.you.seat;
+  return !!seat && next.game.status === 'playing' && next.game.turnSeats.includes(seat)
+    && !(prev.game.status === 'playing' && prev.you.seat === seat && prev.game.turnSeats.includes(seat));
+}
+
 /** Everything one snapshot change should sound like, in time order. */
 export function tableCues(prev: RoomSnapshot, next: RoomSnapshot): Cue[] {
   const out: Cue[] = [];
@@ -273,12 +282,10 @@ export function tableCues(prev: RoomSnapshot, next: RoomSnapshot): Cue[] {
   if (detect && next.game.view && (next.game.status === 'playing' || prev.game.status === 'playing')) {
     try { out.push(...detect(started ? null : prev.game.view ?? null, next.game.view)); } catch { /* a view we don't understand: stay quiet */ }
   }
-  const seat = next.you.seat;
   const settle = out.reduce((m, c) => Math.max(m, c.at), 0);
   if (prev.game.status === 'playing' && next.game.status === 'over' && !next.game.result?.aborted) {
     out.push(cue(youWon(next) ? 'win' : 'end', settle + 250));
-  } else if (seat && next.game.status === 'playing' && next.game.turnSeats.includes(seat)
-    && !(prev.game.status === 'playing' && prev.you.seat === seat && prev.game.turnSeats.includes(seat))) {
+  } else if (becameMyTurn(prev, next)) {
     out.push(cue('turn', settle + 200));
   }
   return out.sort((a, b) => a.at - b.at);

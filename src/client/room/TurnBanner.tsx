@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RoomSnapshot } from '../../shared/protocol';
+import { useTurnNotification } from './turnNotify';
 
 export function useMyTurn(snap: RoomSnapshot): boolean {
   const seat = snap.you.seat;
@@ -14,6 +15,7 @@ export function useMyTurn(snap: RoomSnapshot): boolean {
 }
 
 export function TurnBanner({ snap }: { snap: RoomSnapshot }) {
+  useTurnNotification(snap);
   const mine = useMyTurn(snap);
   const playing = snap.game.status === 'playing';
   const seats = playing ? snap.game.turnSeats : [];
