@@ -228,3 +228,13 @@ jobs:
       - name: Logs, if it failed
         if: failure()
         run: docker compose logs --tail 50
+
+  # The game-room runner image (runner/Containerfile) isn't part of compose, so build it here.
+  runner-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the runner image
+        run: docker build -q -f runner/Containerfile -t playhall-runner:ci .
+      - name: The sound tools the runner calls are present
+        run: docker run --rm --entrypoint sh playhall-runner:ci -c 'command -v pipewire && command -v pipewire-pulse && command -v pactl'
