@@ -27,7 +27,7 @@ else pulls up a chair and watches.**
 
 ## Games
 
-Thirty-one games, drawn from one shared kit of boards, pieces, cards, chips
+Thirty-two games, drawn from one shared kit of boards, pieces, cards, chips
 and dice ([docs/games.md](docs/games.md)). Every game is a plug-in with its own
 seats, rules and board; the room around it stays the same.
 
@@ -38,6 +38,7 @@ seats, rules and board; the room around it stays the same.
 | Casino and hall | Bingo, Roulette, Craps |
 | Words and talking | Letterworks (crossword tiles), Clue Words (5×5 team word game), What Am I? (3-8 players), Fill the Blank (3-8 players) |
 | Mystery and guessing | Manor Mystery (country-house murder), Ship2Shore (WW2 hidden roles, 5-11 players), Who Dat? (guess the face, two players) |
+| Toy battle | Carpet Command (working name; toy soldiers with fog of war, two players) |
 | Real time | Paddle Duel (two paddles, the server runs the ball) |
 
 There is also the **camera table**, for any real board game on your own table.
