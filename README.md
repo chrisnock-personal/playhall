@@ -326,6 +326,7 @@ node scripts/smoke.mjs http://localhost:8450   # end-to-end check against a runn
 node tests/browser.mjs http://localhost:8450   # the same in a real browser (Playwright)
 node tests/browser.mjs http://localhost:8450 firefox   # or webkit (npx playwright install firefox webkit)
 node tests/wordboxes.mjs http://localhost:8450   # the "your own words" boxes send on leaving them
+node tests/turn-notify.mjs http://localhost:8450   # the "notify me when it is my turn" setting, at phone and desktop widths
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/voice.mjs https://localhost:8450   # voice, fake mics (needs LiveKit)
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/video.mjs https://localhost:8450   # video, fake cameras (needs LiveKit)
 NODE_TLS_REJECT_UNAUTHORIZED=0 node tests/cameratable.mjs https://localhost:8450   # the camera table: a phone as table camera, dice, results (needs LiveKit)

@@ -5,6 +5,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { RoomSnapshot } from '../../shared/protocol';
 import { tableCues, timerCue } from './cues';
+import { askToNotify } from '../useTournamentAlerts';
+import { setTurnNotifyOn, turnNotifyOn, turnNotifySupported } from '../room/turnNotify';
 import { armSound, getPrefs, play, setDuck, setPrefs, subscribePrefs, unlockSound, type SoundPrefs } from './sound';
 import './sound.css';
 
@@ -123,10 +125,36 @@ export function SoundSettings() {
       <label className="sound-check"><input type="checkbox" checked={!p.muted} onChange={(e) => { unlockSound(); setPrefs({ muted: !e.target.checked }); }} /> Play table sounds (dice, cards, moves, your turn)</label>
       <VolumeSlider />
       <label className="sound-check"><input type="checkbox" checked={p.watching} onChange={(e) => setPrefs({ watching: e.target.checked })} /> Also while watching a game</label>
+      <TurnNotifyToggle />
       <div className="row">
         <button className="btn small" onClick={() => { unlockSound(); play('dice'); play('turn', 500); }}>Test the sounds</button>
       </div>
       <p className="muted">Kept quieter than voice chat, and turned down further while someone is talking. Saved in this browser.</p>
+    </div>
+  );
+}
+
+/** Opt-in: a browser notification when it becomes your turn and the tab is
+ *  hidden (#194). Permission is asked only when switched on. */
+function TurnNotifyToggle() {
+  const [on, setOn] = useState(() => turnNotifyOn());
+  const [note, setNote] = useState('');
+  if (!turnNotifySupported()) return <p className="muted">Turn notifications are not supported in this browser.</p>;
+  return (
+    <div>
+      <label className="sound-check"><input type="checkbox" checked={on} onChange={(e) => {
+        const want = e.target.checked;
+        setOn(want);
+        setNote('');
+        if (!want) { setTurnNotifyOn(false); return; }
+        // Show it on at once; the browser's permission answer may undo it.
+        void askToNotify().then((perm) => {
+          if (perm === 'granted') { setTurnNotifyOn(true); return; }
+          setTurnNotifyOn(false); setOn(false);
+          setNote('The browser did not allow notifications. The sound and the tab title still work.');
+        });
+      }} /> Notify me when it is my turn while this tab is hidden</label>
+      {note && <p className="muted">{note}</p>}
     </div>
   );
 }

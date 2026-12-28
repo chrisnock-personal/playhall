@@ -158,3 +158,11 @@ test('camera table and Ship2Shore: a roll; orders passed to you, the ship sailin
   assert.deepEqual(sounds(C.shipCues(as(ship), as({ ...ship, phase: 'draw', you: { hand: ['navy.x', 'bm.y'], helmCards: null } }))), ['draw', 'draw']);
   assert.deepEqual(sounds(C.shipCues(as(ship), as({ ...ship, ship: { q: 1, r: -1 } }))), ['move', 'splash']);
 });
+
+test('becameMyTurn: the same change drives the turn sound', () => {
+  const prev = { room: { code: 'A' }, you: { seat: 'amber' }, game: { status: 'playing', turnSeats: ['teal'] } } as unknown as RoomSnapshot;
+  const next = { ...prev, game: { status: 'playing', turnSeats: ['amber'] } } as unknown as RoomSnapshot;
+  assert.equal(C.becameMyTurn(prev, next), true);
+  assert.deepEqual(sounds(C.tableCues(prev, next)), ['turn']);
+  assert.deepEqual(C.tableCues(next, { ...next }), [], 'no repeat sound while it stays yours');
+});
