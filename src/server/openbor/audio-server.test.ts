@@ -239,14 +239,13 @@ test('stopNow kills every part and removes the folder without waiting', async ()
   }
 });
 
-// A script named like one of the server's programs, which waits for a minute. The sweep matches the
-// process name (/proc comm), and a script keeps its file name there, unlike a symlink or a copy of sleep.
+// A shell script named like one of the server's programs, which waits for a minute in a child `sleep`.
+// The sweep matches the process name (/proc comm). A script keeps its file name there because the shell
+// does not exec, so the name does not depend on the runtime (a Node script's name changed on Node 24 in CI).
 function namedSleep(base: string, name: string): string {
   const file = path.join(base, 'bin', name);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (!fs.existsSync(file)) {
-    fs.writeFileSync(file, `#!${process.execPath}\nsetTimeout(() => {}, 60000);\n`, { mode: 0o755 });
-  }
+  if (!fs.existsSync(file)) fs.writeFileSync(file, '#!/bin/sh\nsleep 60\nwait\n', { mode: 0o755 });
   return file;
 }
 
@@ -262,6 +261,8 @@ async function fakeRunner(base: string, name: string, started: ChildProcess[]) {
   };
   const runner = await sleep('sleep', {});
   const part = await sleep(namedSleep(base, 'pipewire'), { PIPEWIRE_RUNTIME_DIR: path.join(dir, 'run') });
+  // The sweep only ends processes with this name; fail here with the reason, not after a timeout.
+  assert.equal(fs.readFileSync(`/proc/${part.pid}/comm`, 'utf8').trim(), 'pipewire', 'the stand-in is named as the server\'s program');
   fs.writeFileSync(path.join(dir, 'owner'), ownerRecord(runner.pid as number));
   fs.writeFileSync(path.join(dir, 'pids'), `${part.pid}\n`);
   return { dir, runner, part };
