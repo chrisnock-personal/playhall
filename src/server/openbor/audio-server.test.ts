@@ -239,18 +239,29 @@ test('stopNow kills every part and removes the folder without waiting', async ()
   }
 });
 
+// A script named like one of the server's programs, which waits for a minute. The sweep matches the
+// process name (/proc comm), and a script keeps its file name there, unlike a symlink or a copy of sleep.
+function namedSleep(base: string, name: string): string {
+  const file = path.join(base, 'bin', name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (!fs.existsSync(file)) {
+    fs.writeFileSync(file, `#!${process.execPath}\nsetTimeout(() => {}, 60000);\n`, { mode: 0o755 });
+  }
+  return file;
+}
+
 // Real processes standing in for a runner and its sound server.
 async function fakeRunner(base: string, name: string, started: ChildProcess[]) {
   const dir = path.join(base, name);
   fs.mkdirSync(path.join(dir, 'run'), { recursive: true });
-  const sleep = async (env: NodeJS.ProcessEnv) => {
-    const child = spawn('sleep', ['60'], { env: { PATH: process.env.PATH, ...env }, stdio: 'ignore' });
+  const sleep = async (command: string, env: NodeJS.ProcessEnv) => {
+    const child = spawn(command, ['60'], { env: { PATH: process.env.PATH, ...env }, stdio: 'ignore' });
     started.push(child);
     await once(child, 'spawn');
     return child;
   };
-  const runner = await sleep({});
-  const part = await sleep({ PIPEWIRE_RUNTIME_DIR: path.join(dir, 'run') });
+  const runner = await sleep('sleep', {});
+  const part = await sleep(namedSleep(base, 'pipewire'), { PIPEWIRE_RUNTIME_DIR: path.join(dir, 'run') });
   fs.writeFileSync(path.join(dir, 'owner'), ownerRecord(runner.pid as number));
   fs.writeFileSync(path.join(dir, 'pids'), `${part.pid}\n`);
   return { dir, runner, part };
@@ -287,6 +298,27 @@ test('a new runner clears up after a killed one and leaves a live one alone', as
     assert.equal(bystander.exitCode ?? bystander.signalCode, null, 'a reused pid is not killed');
     await server.stop();
     assert.ok(fs.existsSync(live.dir), 'stopping removes only its own folder');
+  } finally {
+    for (const child of started) child.kill('SIGKILL');
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a dead runner\'s folder ends only the three server programs, not a stray process of its own', async () => {
+  const base = tmpBase();
+  const started: ChildProcess[] = [];
+  try {
+    const { dir, runner, part } = await fakeRunner(base, 'phaud-DDDDDD', started);
+    // Same folder in its environment, but not one of the server's programs.
+    const stray = spawn('sleep', ['60'], { env: { PATH: process.env.PATH, PIPEWIRE_RUNTIME_DIR: path.join(dir, 'run') }, stdio: 'ignore' });
+    started.push(stray);
+    await once(stray, 'spawn');
+    fs.appendFileSync(path.join(dir, 'pids'), `${stray.pid}\n`);
+    await kill(runner);
+    const partGone = once(part, 'exit');
+    assert.deepEqual(removeStaleServers(base), [dir]);
+    await partGone;
+    assert.equal(stray.exitCode ?? stray.signalCode, null, 'a process not named as one of the server programs is left running');
   } finally {
     for (const child of started) child.kill('SIGKILL');
     fs.rmSync(base, { recursive: true, force: true });
