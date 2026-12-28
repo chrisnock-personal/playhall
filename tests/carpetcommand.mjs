@@ -72,6 +72,34 @@ async function tapSquare(page, name) {
   assert.fail(`no free ${name} square to tap`);
 }
 
+/**
+ * Previews a shot on a shaded fire square that is free. A shaded square holding a friendly figure re-picks that
+ * figure instead of aiming, so no Cancel appears there; such squares are skipped. Returns false if none gave a preview.
+ */
+async function previewAtFreeSquare(page, name) {
+  const tints = page.locator('.cc-tint.fire');
+  for (let i = 0; i < await tints.count(); i++) {
+    const t = tints.nth(i);
+    await t.scrollIntoViewIfNeeded();
+    const box = await t.boundingBox();
+    if (!box) continue;
+    const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [box.x + box.width / 2, box.y + box.height / 2]);
+    if (hit !== 'polygon') continue;
+    await tap(page, t);
+    const cancel = page.locator('.cc-confirm button:has-text("Cancel")');
+    if (await cancel.waitFor({ state: 'visible', timeout: 700 }).then(() => true, () => false)) {
+      await checkFireOnScreen(page, name);
+      await cancel.click();
+      return true;
+    }
+    // Re-picked a friendly figure: re-open Fire for the next candidate square.
+    const fire = page.locator('.cc-actions button:has-text("Fire")');
+    if (!(await fire.count()) || (await fire.isDisabled())) return false;
+    await fire.click();
+  }
+  return false;
+}
+
 /** The Fire button must be on screen without scrolling (the card is pinned under the board on a phone). */
 async function checkFireOnScreen(page, name) {
   const vp = page.viewportSize();
@@ -93,11 +121,7 @@ async function takeTurn(page, side, name) {
     if (!(await fireBtn.count()) || (await fireBtn.isDisabled())) continue;
     await fireBtn.click();
     if (!(await page.locator('.cc-tint.fire').count())) { await fireBtn.click(); continue; }
-    await tapSquare(page, 'fire');
-    await page.waitForSelector('.cc-confirm button:has-text("Cancel")', { timeout: 2000 });
-    await checkFireOnScreen(page, name);
-    await page.click('.cc-confirm button:has-text("Cancel")');
-    previewed = true;
+    previewed = await previewAtFreeSquare(page, name);
   }
   let moved = false;
   for (let i = 0; i < await figures.count() && !moved; i++) {
@@ -113,10 +137,7 @@ async function takeTurn(page, side, name) {
   const fire = page.locator('.cc-actions button:has-text("Fire")');
   if (await fire.count() && !(await fire.isDisabled()) && await page.locator('.cc-tint.fire').count()) {
     await fire.click();
-    await tapSquare(page, 'fire');
-    await page.waitForSelector('.cc-confirm button:has-text("Cancel")', { timeout: 2000 });
-    await checkFireOnScreen(page, name);
-    await page.click('.cc-confirm button:has-text("Cancel")');
+    await previewAtFreeSquare(page, name);
   }
   await page.waitForSelector('.cc-actions button:not([disabled]):has-text("Done")');
   await page.click('.cc-actions button:has-text("Done")');
