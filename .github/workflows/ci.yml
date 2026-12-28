@@ -103,6 +103,18 @@ jobs:
           ADMIN_USERNAME: smoke_admin
           ADMIN_PASSWORD: smoke-admin-pw
         run: node tests/admin.mjs http://localhost:8450
+      # Replacing the certificate needs HTTPS, so a second server with TLS on and
+      # its own throwaway certificate folder.
+      - name: Browser test, replacing the HTTPS certificate
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        env:
+          ADMIN_USERNAME: smoke_admin
+          ADMIN_PASSWORD: smoke-admin-pw
+        run: |
+          TLS=on TLS_DIR="$RUNNER_TEMP/certs" PORT=8451 node dist/server/index.js > server-tls.log 2>&1 & pid=$!
+          trap 'kill $pid' EXIT
+          for _ in $(seq 1 30); do curl -skf https://localhost:8451/api/health && break; sleep 1; done
+          node tests/certificate.mjs https://localhost:8451 || { tail -50 server-tls.log; exit 1; }
       - name: Server log, if it failed
         if: failure()
         run: tail -50 server.log
