@@ -226,7 +226,7 @@ true odds, the one-roll field with 2 and 12 double; the shooter passes on a
 seven out; Clear takes back only this roll's bets). Come bets and place bets
 are still to do. It has a bot.
 
-**Pong** (#58, two players, the first real-time game: the server moves the
+**Paddle Duel** (called Pong until #215; #58, two players, the first real-time game: the server moves the
 ball on a fixed 10 Hz tick and players only hold a direction, so watchers see
 the same game live or with the room's delay; first to 7 by default, 3 to 15;
 bots at gentle, fair and strong (#105), asked after every tick).

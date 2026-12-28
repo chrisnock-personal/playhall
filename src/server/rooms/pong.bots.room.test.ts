@@ -14,7 +14,7 @@ function setup(level?: 'gentle' | 'fair' | 'strong') {
   const timers: { at: number; fn: () => void; live: boolean }[] = [];
   let changed = 0;
   const rec: RoomRecord = {
-    id: 'r1', code: 'ABC123', name: 'Pong', gameId: 'pong', hostId: host.id, hostName: host.name,
+    id: 'r1', code: 'ABC123', name: 'Paddle Duel', gameId: 'pong', hostId: host.id, hostName: host.name,
     settings: { ...DEFAULT_SETTINGS, gameConfig: {} },
     seats: {}, game: { status: 'idle', state: null, startedAt: null, players: null }, passwordHash: null, banned: [],
   };

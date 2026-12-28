@@ -1,4 +1,4 @@
-// Pong: the first built-in real-time game. The server owns the ball and runs a
+// Paddle Duel (id pong; called Pong until #215): the first built-in real-time game. The server owns the ball and runs a
 // fixed tick; players only hold a direction. Because the game module is pure,
 // the room can stream each tick to players and delayed watchers like any other
 // game, and no browser can set the ball's position.
@@ -139,7 +139,7 @@ function advance(state: PongState, now: number): PongState {
 
 export const pong: GameModule<PongState, PongConfig> = {
   id: 'pong',
-  name: 'Pong',
+  name: 'Paddle Duel',
   description: 'Two players, one ball: hold up or down to move your paddle. First to seven points wins.',
   howToPlay: {
     goal: 'Get the ball past the other player’s paddle. First to the target score wins.',
@@ -167,7 +167,7 @@ export const pong: GameModule<PongState, PongConfig> = {
 
   create(config, now, ctx: GameContext) {
     const order = ctx.seats.slice(0, 2) as SeatId[];
-    if (order.length !== 2) throw new Error('Pong needs two players');
+    if (order.length !== 2) throw new Error('Paddle Duel needs two players');
     const players = Object.fromEntries(order.map((seat) => [seat, {
       y: (COURT.h - PADDLE.h) / 2, up: false, down: false, score: 0,
     }]));
