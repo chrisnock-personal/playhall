@@ -8,6 +8,7 @@ import { loadConfig } from './config';
 import { createPool, migrate } from './db';
 import { Auth } from './auth';
 import { RoomManager } from './rooms/manager';
+import { startChatRetention } from './retention';
 import { RoomSockets } from './ws';
 import { createApp } from './http';
 import { Tournaments } from './tournaments';
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
   // A password change signs out every session (#146), open sockets included.
   auth.onSessionsRevoked = (userId) => sockets.closeUser(userId, 'Your password was changed: sign in again', 4402);
   rooms = new RoomManager(db, (room) => { sockets.changed(room); mediaSync?.changed(room); }, (room, userId, reason) => sockets.kick(room, userId, reason));
+  startChatRetention(db);
 
   // The admin page shows and replaces the certificate; the HTTPS server is
   // made after the app, so it's reached through these.
