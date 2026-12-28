@@ -35,7 +35,7 @@ export function clueIdeas(view: ClueWordsView, team: CwTeam, maxCount = 2): Clue
     const matches = view.cards.flatMap((c, i) => !c.revealed && members.includes(c.word) ? [i] : []);
     if (!matches.length || matches.some((i) => view.cards[i].kind !== team)) continue;
     const cards = matches.slice(0, maxCount);
-    if (cards.length) out.push({ word, count: cards.length, cards });
+    if (cards.length && onlyOwnCandidates(view, word, team)) out.push({ word, count: cards.length, cards });
   }
   // Fallback: a made-up compound of two of this side's words. The guesser
   // bot reads compound clues by looking for board words inside them.
@@ -43,10 +43,19 @@ export function clueIdeas(view: ClueWordsView, team: CwTeam, maxCount = 2): Clue
   for (let a = 0; a < Math.min(mine.length, 8); a++) {
     for (let b = a + 1; b < Math.min(mine.length, 8); b++) {
       const word = view.cards[mine[a]].word + view.cards[mine[b]].word;
-      if (word.length <= 40 && !view.cards.some((c) => c.word === word)) out.push({ word, count: 2, cards: [mine[a], mine[b]] });
+      if (word.length <= 40 && !view.cards.some((c) => c.word === word) && onlyOwnCandidates(view, word, team)) {
+        out.push({ word, count: 2, cards: [mine[a], mine[b]] });
+      }
     }
   }
   return out;
+}
+
+// A clue is only safe if every board word the guesser could read from it belongs to this team.
+// guessCandidates also matches board words inside a compound, so a neutral or opposing word inside
+// the compound would otherwise be offered to the guesser.
+function onlyOwnCandidates(view: ClueWordsView, word: string, team: CwTeam): boolean {
+  return guessCandidates(view, word).every((i) => view.cards[i].kind === team);
 }
 
 /** Board words a guesser can reasonably take from a clue, without the key. */
