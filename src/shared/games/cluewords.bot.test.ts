@@ -31,6 +31,22 @@ test('the clue-giver offers only clean clues for its own team', () => {
   }
 });
 
+test('no clue sends the guesser to another team word, over many seeded deals', () => {
+  // Compound clues were checked only for the clue's own words, so a neutral or opposing board word
+  // inside a compound (e.g. WIND in STORMWINDOW) could be offered. Seeded so the failure is repeatable.
+  let seed = 11;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const local = { ...ctx, random };
+  for (let n = 0; n < 400; n++) {
+    const s = clueWords.create({ ...clueWords.defaultConfig }, 0, local) as ClueWordsState;
+    const v = view(s, 'amber');
+    for (const idea of clueIdeas(v, 0, 2)) {
+      const bad = guessCandidates(v, idea.word).filter((i) => v.cards[i].kind !== 0);
+      assert.deepEqual(bad, [], `clue ${idea.word} would point the guesser at another team's word`);
+    }
+  }
+});
+
 test('the bot gives a legal clue and its guesser follows it', () => {
   let s = start();
   const clue = clueWordsBot(view(s, 'amber'), 'amber', () => 0.1) as { type: string; word: string; count: number };
