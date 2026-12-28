@@ -185,21 +185,22 @@ are shuffled back in.
   learns only that someone handed them rounds. Look at the bridge: this
   round's captain, first officer and helmsman.
 
-**The charts**: flat-topped hex sea areas in a diamond, from the start at
-the southern point to the ports' waters along the top: the U-boats' to the
-left, Lisbon's in the middle, Plymouth's to the right (columns ≤ -2, -1 to 1
-and ≥ 2 from the start's column; no neutral water). The Navy and the spies
-pull against each other; the Black Market wins by holding her course between
-them. Every area marks, on its
-edges, where each heading takes the ship from there (the faction's shape and
-colour): usually north-west for the U-boats, north for Lisbon and north-east
-for the Navy, at the chart's sides straight on, and on some areas
-somewhere else (`twists` in `CHARTS`), sideways or even back. No set of
-headings goes round in circles, so every voyage ends in a port. Short (5-7):
-8 rows, 4 areas either side of the start, about 11 orders a voyage. Long
-(8-11): 10 rows, about 14 orders, and a resupply line 5 rows up (crossing it
-tops everyone aboard up to three rounds; more than three are kept). Chart
-actions are spread over both, no sharks in the first two rows.
+**The charts**: flat-topped hex sea areas in a diamond, from the start at the
+southern point to the ports' waters along the top: the U-boats' to the left,
+Lisbon's in the middle, Plymouth's to the right (columns ≤ -2, -1 to 1 and ≥ 2
+from the start's column; no neutral water). The Navy and the spies pull against
+each other; the Black Market wins by holding her course between them.
+
+Every area marks, on its edges, where each heading takes the ship from there
+(the faction's shape and colour): usually north-west for the U-boats, north for
+Lisbon and north-east for the Navy, at the chart's sides straight on, and on
+some areas somewhere else (`twists` in `CHARTS`), sideways or even back. No set
+of headings goes round in circles, so every voyage ends in a port.
+
+Short (5-7): 8 rows, 4 areas either side of the start, about 11 orders a
+voyage. Long (8-11): 10 rows, about 14 orders, and a resupply line 5 rows up
+(crossing it tops everyone aboard up to three rounds; more than three are
+kept). Chart actions are spread over both, no sharks in the first two rows.
 
 The twists are tuned so that random play (each round's sailed order a random
 one of the four drawn) gives about **40% the spies, 40% the Navy and 20% the
