@@ -15,7 +15,7 @@ collapsible room layout, and sharing a game from a PC).
 |---|---|
 | Name | Playhall |
 | Accounts | Local accounts (username + password) and guests (display name only). Hosting needs an account; guests watch, and play if the room allows it |
-| Licence | GPL-3.0. Lets us reuse LibreRemotePlay (GPL-3.0) and lichess's chessground (GPL-3.0). Web-game plug-ins talk to the room over messages from a sandboxed frame, so they're separate programs and can use any licence. Running a server doesn't oblige anyone to publish changes (that would be AGPL) |
+| Licence | GPL-3.0. Lets us reuse lichess's chessground (GPL-3.0). We do not reuse LibreRemotePlay (GPL-3.0) code (decision 2026-12-22). Web-game plug-ins talk to the room over messages from a sandboxed frame, so they're separate programs and can use any licence. Running a server doesn't oblige anyone to publish changes (that would be AGPL) |
 | Media | LiveKit (Apache-2.0, self-hosted SFU) for voice, video, screen share and data channels. Parley's SIP stack (drachtio, rtpengine, FreeSWITCH) is audio-only and mixed, the wrong shape for video and data |
 | Chess rules | chess.js (BSD-2) on the server, the same code in the browser for legal-move hints |
 
@@ -83,10 +83,10 @@ A model-backed player (#32) will use the same interface.
 
 ### Sharing a local game (phase 4)
 
-Following LibreRemotePlay's split, which works:
+The same split as LibreRemotePlay, written from scratch (its code is not reused; decision 2026-12-22):
 - **v1**: the host's browser captures the window with `getDisplayMedia` and
-  publishes it to LiveKit. A small **Playhall Host** app (Go + Pion, built
-  from LibreRemotePlay's code) takes input off a data channel and creates
+  publishes it to LiveKit. A small **Playhall Host** app (Go + Pion, our own
+  code) takes input off a data channel and creates
   virtual Xbox controllers (ViGEm on Windows). A browser can't feed input
   into another program, so the app is needed.
 - **v2**: capture in the app (Windows Graphics Capture, NVENC, per-process
@@ -135,7 +135,7 @@ players panel shows compact (the game shows the players), and on windows
 - **open-chess** (MIT): room shape (players + spectators, reconnecting to your
   seat), draw offers, clocks; its LLM opponent idea for a later "bot seat" on
   the shared Ollama.
-- **LibreRemotePlay** (GPL-3.0): phase 3's input path and host app.
+- **LibreRemotePlay** (GPL-3.0): studied for the split between capture and input only. No code is reused (decision 2026-12-22).
 
 ## Platforms: Windows, macOS and Linux
 
