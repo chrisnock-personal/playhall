@@ -41,6 +41,27 @@
   .admin-cert dd { margin-bottom: 8px; }
 }
 
+/* Phone (#phone-sweep): each account is its own labelled card, so no button is cut off. Desktop keeps the table. */
+@media (max-width: 480px) {
+  .admin-cards thead { display: none; }
+  .admin-cards, .admin-cards tbody, .admin-cards tr { display: block; width: 100%; }
+  .admin-cards tr { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
+  .admin-cards td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 6px 0; text-align: right; }
+  .admin-cards td:nth-child(1)::before { content: "Name"; }
+  .admin-cards td:nth-child(2)::before { content: "Username"; }
+  .admin-cards td:nth-child(3)::before { content: "Joined"; }
+  .admin-cards td:nth-child(4)::before { content: "Games"; }
+  .admin-cards td:nth-child(5)::before { content: "Ladder"; }
+  .admin-cards td:nth-child(6)::before { content: "Admin"; }
+  .admin-cards td:nth-child(7)::before { content: "Suspend"; }
+  .admin-cards td::before { color: var(--muted); font-size: 13px; text-align: left; }
+  .admin-cards td[colspan]{ display: block; text-align: left; }
+  .admin-cards td[colspan]::before { content: none; }
+  .admin-head { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+  .admin-head .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .admin-head label { display: inline-flex; align-items: center; gap: 6px; }
+}
+
 /* Progression ladder editor (#50) */
 .ladder-edit { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-direction: column; gap: 10px; }
 .ladder-edit li { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }

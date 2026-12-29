@@ -311,7 +311,7 @@ function UsersCard({ session, envAdmins }: { session: Session; envAdmins: string
       {error && <p className="form-error" role="alert">{error}</p>}
       {!users ? <p className="muted">Loading…</p> : (
         <div className="admin-table-wrap">
-          <table className="admin-table">
+          <table className="admin-table admin-cards">
             <thead><tr><th>Name</th><th>Username</th><th>Joined</th><th className="num">Games</th><th>Ladder</th><th>Admin</th><th>Suspend</th></tr></thead>
             <tbody>
               {shown.map((u) => (
