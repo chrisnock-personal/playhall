@@ -19,6 +19,7 @@ const users = [
 ];
 const settings = {
   signupsAllowed: true, guestsAllowed: true, voiceVideoAllowed: false, transcriptsAllowed: false,
+  whisperUrl: 'http://whisper:8090',
   roomDefaults: { moveSeconds: 30, watcherDelay: 0, ranked: false }, letterworksWordList: 'full',
   aiPlayers: { enabled: false, url: '', model: 'sample-model', seconds: 15 },
   progression: { tiers: [] },
@@ -42,7 +43,12 @@ async function openAdmin(width) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 } });
   await ctx.addInitScript((s) => localStorage.setItem('playhall.session', JSON.stringify(s)), session);
   await ctx.route('**/api/**', (rt) => {
-    const path = new URL(rt.request().url()).pathname.replace(/^.*\/api/, '');
+    const req = rt.request();
+    const path = new URL(req.url()).pathname.replace(/^.*\/api/, '');
+    if (req.method() === 'PUT' && path === '/admin/settings') {
+      const patch = req.postDataJSON();
+      return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ settings: { ...settings, ...patch } }) });
+    }
     const body = fixtures[path] ?? {};
     rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
@@ -117,6 +123,11 @@ for (const width of [360, 390]) {
   });
   assert.notEqual(r.thead, 'none', 'desktop: header row shown');
   assert.equal(r.row, 'table-row', 'desktop: rows stay table rows');
+  const whisperInput = page.getByLabel('Transcription server (Whisper)');
+  assert.equal(await whisperInput.inputValue(), 'http://whisper:8090');
+  await whisperInput.fill('http://whisper:8091');
+  await page.getByRole('button', { name: 'Save transcription server' }).click();
+  await page.getByText('Saved').waitFor({ timeout: 5000 });
   if (shots) await page.screenshot({ path: `${shots}/admin-accounts-1100.png`, fullPage: true });
   await ctx.close();
 }

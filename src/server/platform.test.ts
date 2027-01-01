@@ -21,17 +21,21 @@ test('the defaults are today’s behaviour', () => {
   const d = defaultPlatformSettings();
   assert.deepEqual(d, {
     signupsAllowed: true, guestsAllowed: true, voiceVideoAllowed: true, transcriptsAllowed: true,
+    whisperUrl: '',
     roomDefaults: { moveSeconds: 0, watcherDelay: 0, ranked: true }, letterworksWordList: 'full',
     aiPlayers: { enabled: false, url: '', model: 'llama3.1:8b', seconds: 15 },
     progression: DEFAULT_LADDER,
   });
   assert.equal(defaultPlatformSettings({ signupsAllowed: false }).signupsAllowed, false, 'ALLOW_SIGNUP=false is the starting value');
+  assert.equal(defaultPlatformSettings({ whisperUrl: 'http://whisper:8090/' }).whisperUrl, 'http://whisper:8090');
 });
 
 test('patches are checked: unknown keys and values off the lists are refused', () => {
   assert.deepEqual(checkPlatformPatch({ guestsAllowed: false }), { patch: { guestsAllowed: false } });
+  assert.deepEqual(checkPlatformPatch({ whisperUrl: 'http://whisper:8090/' }), { patch: { whisperUrl: 'http://whisper:8090' } });
+  assert.deepEqual(checkPlatformPatch({ whisperUrl: '' }), { patch: { whisperUrl: '' } });
   assert.deepEqual(checkPlatformPatch({ roomDefaults: { moveSeconds: 60 } }), { patch: { roomDefaults: { moveSeconds: 60 } } });
-  for (const bad of [null, [], 'x', { guestsAllowed: 'no' }, { nope: true }, { roomDefaults: { moveSeconds: 7 } },
+  for (const bad of [null, [], 'x', { guestsAllowed: 'no' }, { nope: true }, { whisperUrl: 'not-a-url' }, { whisperUrl: 123 }, { roomDefaults: { moveSeconds: 7 } },
     { roomDefaults: { watcherDelay: 300 } }, { roomDefaults: { ranked: 1 } }, { roomDefaults: { other: 1 } },
     { letterworksWordList: 'family' }, { roomDefaults: [] }]) {
     assert.ok('error' in checkPlatformPatch(bad), JSON.stringify(bad));

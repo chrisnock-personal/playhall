@@ -30,7 +30,7 @@ async function main(): Promise<void> {
   }
   await migrate(db, config.migrationsDir);
 
-  await loadPlatformSettings(db, { signupsAllowed: config.allowSignup });
+  await loadPlatformSettings(db, { signupsAllowed: config.allowSignup, whisperUrl: process.env.WHISPER_URL });
   initProgression(db);
   const auth = new Auth(db, config.jwtSecret, config.adminUsernames);
   await auth.loadAdmins();
