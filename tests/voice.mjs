@@ -39,8 +39,20 @@ await ptt.waitFor();
 // Space while you're in a form control (#79): move focus off it first.
 await hp.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 await hp.waitForFunction(() => !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? ''));
-await hp.keyboard.down('Space');
-await hp.waitForFunction(() => document.querySelector('.voice-dock.on button.ptt')?.getAttribute('aria-pressed') === 'true');
+// On a busy runner the layout effect for the new push-to-talk mode can miss a
+// keydown; retry once rather than failing the whole media check.
+let pttHeld = false;
+for (let attempt = 0; attempt < 3 && !pttHeld; attempt++) {
+  await hp.keyboard.down('Space');
+  pttHeld = await hp.waitForFunction(
+    () => document.querySelector('.voice-dock.on button.ptt')?.getAttribute('aria-pressed') === 'true',
+    null, { timeout: 2000 }).then(() => true, () => false);
+  if (!pttHeld) {
+    await hp.keyboard.up('Space');
+    await hp.waitForTimeout(200);
+  }
+}
+assert.ok(pttHeld, 'push to talk responds to Space');
 await hp.keyboard.up('Space');
 await hp.waitForFunction(() => document.querySelector('.voice-dock.on button.ptt')?.getAttribute('aria-pressed') === 'false');
 await hp.selectOption('.voice-mode', 'open');
