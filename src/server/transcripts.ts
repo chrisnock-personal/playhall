@@ -7,7 +7,7 @@
 // never written anywhere: it lives in memory for the one request and is
 // dropped; only the text line is kept, like any chat line.
 
-import { getPlatformSettings } from './platform';
+import { getPlatformSettings, isPlatformLoaded } from './platform';
 import type { Request, Response } from 'express';
 import type { Channel } from '../shared/protocol';
 import type { Room } from './rooms/room';
@@ -15,8 +15,11 @@ import { RoomError } from './rooms/room';
 
 /** The Whisper server's base URL, or null when there is none. */
 export function whisperUrl(): string | null {
+  const fromSettings = getPlatformSettings().whisperUrl.trim();
+  if (fromSettings) return fromSettings.replace(/\/+$/, '');
+  if (isPlatformLoaded()) return null;
   const u = (process.env.WHISPER_URL ?? '').trim();
-  return u ? u.replace(/\/$/, '') : null;
+  return u ? u.replace(/\/+$/, '') : null;
 }
 
 /** May rooms on this server use transcripts at all? */

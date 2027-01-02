@@ -39,6 +39,8 @@ export interface PlatformSettings {
   voiceVideoAllowed: boolean;
   /** Rooms can keep transcripts of what's said. */
   transcriptsAllowed: boolean;
+  /** Address of the whisper.cpp server for voice transcripts (empty = off). */
+  whisperUrl: string;
   roomDefaults: RoomDefaults;
   letterworksWordList: WordList;
   aiPlayers: AiPlayersSettings;
@@ -47,12 +49,14 @@ export interface PlatformSettings {
 }
 
 /** Today's behaviour: what applies until an admin changes something. */
-export function defaultPlatformSettings(env: { signupsAllowed?: boolean } = {}): PlatformSettings {
+export function defaultPlatformSettings(env: { signupsAllowed?: boolean; whisperUrl?: string } = {}): PlatformSettings {
+  const rawWhisper = (env.whisperUrl ?? '').trim().replace(/\/+$/, '');
   return {
     signupsAllowed: env.signupsAllowed ?? true,
     guestsAllowed: true,
     voiceVideoAllowed: true,
     transcriptsAllowed: true,
+    whisperUrl: /^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(rawWhisper) ? rawWhisper : '',
     roomDefaults: { moveSeconds: 0, watcherDelay: 0, ranked: true },
     letterworksWordList: 'full',
     aiPlayers: { enabled: false, url: '', model: 'llama3.1:8b', seconds: 15 },
@@ -76,6 +80,11 @@ export function checkPlatformPatch(v: unknown): { patch: PlatformPatch } | { err
     } else if (key === 'letterworksWordList') {
       if (!(WORD_LISTS as readonly unknown[]).includes(value)) return { error: 'Pick a word list from the list' };
       patch.letterworksWordList = value as WordList;
+    } else if (key === 'whisperUrl') {
+      if (typeof value !== 'string' || value.length > 200 || (value.trim() !== '' && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(value.trim()))) {
+        return { error: 'The transcription server must be an http:// or https:// address' };
+      }
+      patch.whisperUrl = value.trim().replace(/\/+$/, '');
     } else if (key === 'roomDefaults') {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'roomDefaults must be an object' };
       const rd: Partial<RoomDefaults> = {};

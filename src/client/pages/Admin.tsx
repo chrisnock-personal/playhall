@@ -63,6 +63,9 @@ function SettingsCards({ session, overview, onSettings }: { session: Session; ov
   // Which card the last save was on, so "Saved" shows next to it.
   const [status, setStatus] = useState<{ card: string; text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [whisperInput, setWhisperInput] = useState(s.whisperUrl);
+  useEffect(() => { setWhisperInput(s.whisperUrl); }, [s.whisperUrl]);
+  const whisperDirty = whisperInput.trim().replace(/\/+$/, '') !== s.whisperUrl;
 
   const save = async (card: string, patch: PlatformPatch) => {
     setBusy(true);
@@ -105,6 +108,14 @@ function SettingsCards({ session, overview, onSettings }: { session: Session; ov
         </p>
         {check('voice', 'voiceVideoAllowed', 'Voice and video in rooms', 'Off: nobody can start talking or show their camera, and the voice controls are hidden for anyone who opens a room from now on. People already in a call stay in it until they leave.')}
         {check('voice', 'transcriptsAllowed', 'Rooms can keep transcripts', 'Written records of what’s said in voice, where a room turns them on.')}
+        <form className="admin-grid" onSubmit={(e) => { e.preventDefault(); save('voice', { whisperUrl: whisperInput.trim() }); }}>
+          <label className="field"><span>Transcription server (Whisper)</span>
+            <input value={whisperInput} onChange={(e) => setWhisperInput(e.target.value)} placeholder="http://host.containers.internal:8090" spellCheck={false} />
+          </label>
+          <div className="row">
+            <button className="btn small primary" disabled={busy || !whisperDirty}>Save transcription server</button>
+          </div>
+        </form>
         {saved('voice')}
       </section>
 

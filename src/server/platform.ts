@@ -17,9 +17,13 @@ export function getPlatformSettings(): PlatformSettings {
   return current;
 }
 
+export function isPlatformLoaded(): boolean {
+  return db !== null;
+}
+
 /** Read the stored settings over the defaults; `env` holds defaults from the
- *  environment (ALLOW_SIGNUP), which a stored value overrides once set. */
-export async function loadPlatformSettings(pool: Db, env: { signupsAllowed?: boolean } = {}): Promise<PlatformSettings> {
+ *  environment (ALLOW_SIGNUP, WHISPER_URL), which a stored value overrides once set. */
+export async function loadPlatformSettings(pool: Db, env: { signupsAllowed?: boolean; whisperUrl?: string } = {}): Promise<PlatformSettings> {
   db = pool;
   const { rows } = await pool.query<{ key: string; value: unknown }>('SELECT key, value FROM platform_settings');
   current = mergePlatformSettings(defaultPlatformSettings(env), Object.fromEntries(rows.map((r) => [r.key, r.value])));
